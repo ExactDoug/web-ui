@@ -20,6 +20,7 @@ const props = defineProps({
   /** False on the geographical canvas, where objects sit at their geolocation. */
   layoutTools: { type: Boolean, default: true },
   editMode: { type: Boolean, default: false },
+  exportingSvg: { type: Boolean, default: false },
   /** The server stores layers, or the map has some: the Layers panel can open. */
   layersAvailable: { type: Boolean, default: false },
   layersOpen: { type: Boolean, default: false },
@@ -28,6 +29,7 @@ const props = defineProps({
 
 const emit = defineEmits([
   'refresh',
+  'export-svg',
   'apply-layout',
   'open-tools-panel',
   'update:searchTerm',
@@ -138,6 +140,19 @@ function toggleToolsMenu(event) {
         @click="toggleToolsMenu"
       />
       <Menu ref="toolsMenuRef" :model="TOOLS_MENU_ITEMS" :popup="true" />
+      <Button
+        v-if="layoutTools"
+        icon="pi pi-download"
+        size="small"
+        severity="secondary"
+        text
+        rounded
+        :loading="exportingSvg"
+        :disabled="!mapData || isFetching || editMode || exportingSvg"
+        v-tooltip.bottom="'Export full map as SVG'"
+        aria-label="Export full map as SVG"
+        @click="emit('export-svg')"
+      />
       <Button
         v-if="editable"
         icon="pi pi-cog"
