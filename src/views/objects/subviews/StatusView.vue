@@ -5,6 +5,7 @@ import { renderCommentsMarkdown } from '@/utils/commentsUtils'
 import Button from 'primevue/button'
 import Skeleton from 'primevue/skeleton'
 import InfoCard from '@/components/objects/InfoCard.vue'
+import LastValuesCard from '@/components/objects/LastValuesCard.vue'
 import ObjectHealthStrip from '@/components/objects/ObjectHealthStrip.vue'
 import ZoneValue from '@/components/objects/ZoneValue.vue'
 import RefetchIndicator from '@/components/common/RefetchIndicator.vue'
@@ -369,6 +370,8 @@ function copyGuid() {
       </div>
 
       <div class="card-grid full">
+        <LastValuesCard :object="details" />
+
         <InfoCard
           v-if="isNode && allCapabilities.length"
           title="Capabilities"

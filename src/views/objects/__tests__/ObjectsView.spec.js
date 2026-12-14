@@ -156,7 +156,7 @@ beforeEach(() => {
   capabilityRows.value = undefined
 })
 
-describe('ObjectsView - capability filter', () => {
+describe('ObjectsView - tree filter', () => {
   const treeIds = (wrapper) =>
     wrapper
       .findComponent(ObjectSidebarTree)
@@ -167,6 +167,17 @@ describe('ObjectsView - capability filter', () => {
     wrapper.findComponent(SidebarFilter).vm.$emit('update:modelValue', { text: '', ...state })
     await flushPromises()
   }
+
+  it('ignores a single character of text and filters from the second', async () => {
+    const { wrapper } = await mountAt('/infrastructure/10/status')
+    const all = treeIds(wrapper)
+
+    await filterBy(wrapper, { text: 'n', tokens: [] })
+    expect(treeIds(wrapper)).toEqual(all)
+
+    await filterBy(wrapper, { text: 'ne', tokens: [] })
+    expect(treeIds(wrapper)).toEqual([108])
+  })
 
   it('keeps only the nodes the capability query returned', async () => {
     capabilityRows.value = [{ object: { id: 108, class: 'Node' }, fields: {} }]

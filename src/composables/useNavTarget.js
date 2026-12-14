@@ -39,16 +39,20 @@ function isSynthesizableActivation(event) {
  */
 export function useNavTarget() {
   /**
-   * @param {import('vue-router').RouteLocationRaw} target
+   * @param {import('vue-router').RouteLocationRaw | (() => import('vue-router').RouteLocationRaw | null) | null} target -
+   *   a function is called only on a new-tab request, so a large list need not build a route
+   *   per row while rendering
    * @param {(event: MouseEvent | KeyboardEvent) => void} [activate] - plain-click behaviour
    */
   function navBindings(target, activate) {
     /** @returns {boolean} true when the event was consumed as a new-tab request */
     function openIfRequested(event) {
       if (!target || !shouldOpenInNewTab(event)) return false
+      const resolved = typeof target === 'function' ? target() : target
+      if (!resolved) return false
       event.preventDefault()
       event.stopPropagation()
-      openInNewTab(target)
+      openInNewTab(resolved)
       return true
     }
 

@@ -912,11 +912,19 @@ const {
 } = useCapabilityTreeFilter(filterState)
 
 // A half-typed `cap:` value would cost a server query per keystroke, so it filters nothing.
-const treeFilterState = computed(() =>
-  filterState.value.pendingToken?.key === 'cap'
-    ? { ...filterState.value, pendingToken: null }
-    : filterState.value,
-)
+// One character matches most of the tree and opens nearly every branch, so text starts at two.
+const MIN_TREE_FILTER_TEXT = 2
+const treeFilterState = computed(() => {
+  const state = filterState.value
+  const shortText = (state.text ?? '').trim().length < MIN_TREE_FILTER_TEXT
+  const capPending = state.pendingToken?.key === 'cap'
+  if (!shortText && !capPending) return state
+  return {
+    ...state,
+    text: shortText ? '' : state.text,
+    pendingToken: capPending ? null : state.pendingToken,
+  }
+})
 const objectTreeStore = useObjectTreeStore()
 const connectionStore = useConnectionStore()
 const { expandedIds } = storeToRefs(objectTreeStore)
@@ -1775,9 +1783,11 @@ watch(
         </template>
       </SidebarHeader>
 
+      <!-- Legacy's object tree waits 300 ms too (ObjectBrowser.FilterDelay). -->
       <SidebarFilter
         v-model="filterState"
         :filter-defs="objectTreeFilterDefs"
+        :debounce="300"
         placeholder="Filter objects..."
       />
       <div v-if="unknownCapabilities.length" class="tree-error">

@@ -86,6 +86,26 @@ describe('navBindings', () => {
     expect(window.open).not.toHaveBeenCalled()
   })
 
+  it('builds a function target only when a new tab is requested', () => {
+    const build = vi.fn(() => TARGET)
+    const bindings = navBindings(build, vi.fn())
+
+    bindings.onClick(mouseEvent('click'))
+    expect(build).not.toHaveBeenCalled()
+
+    bindings.onClick(mouseEvent('click', { ctrlKey: true }))
+    expect(build).toHaveBeenCalledTimes(1)
+    expect(window.open).toHaveBeenCalledWith('/infrastructure/10', '_blank')
+  })
+
+  it('falls back to the existing handler when a function target returns nothing', () => {
+    const activate = vi.fn()
+    navBindings(() => null, activate).onClick(mouseEvent('click', { ctrlKey: true }))
+
+    expect(activate).toHaveBeenCalled()
+    expect(window.open).not.toHaveBeenCalled()
+  })
+
   it('suppresses the middle-click autoscroll cursor but never touches other buttons', () => {
     const { onMousedown } = navBindings(TARGET, vi.fn())
 

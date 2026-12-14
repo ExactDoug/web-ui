@@ -95,6 +95,8 @@ describe('ObjectSidebarTree', () => {
 
   it('does not open a row from its overflow button, on node and root rows alike', async () => {
     const wrapper = mountTree({ selectedPath: '10' })
+    // An unselected row has its button only while hovered.
+    await wrapper.findAll('[role="treeitem"]')[2].trigger('mouseenter')
     const buttons = wrapper.findAllComponents({ name: 'ActionOverflowButton' })
     const click = {
       detail: 0,

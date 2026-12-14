@@ -148,8 +148,9 @@ describe('ObjectTreeNode tab order', () => {
     setActivePinia(pinia)
   })
 
-  it('keeps the overflow button out of the tab order on unselected rows', () => {
+  it('keeps the overflow button out of the tab order on unselected rows', async () => {
     const wrapper = mountNode(NODE, { selectedPath: '99' })
+    await wrapper.find('.tree-node-row').trigger('mouseenter')
     expect(wrapper.find('.tree-overflow-btn').attributes('tabindex')).toBe('-1')
   })
 
@@ -157,6 +158,61 @@ describe('ObjectTreeNode tab order', () => {
     const wrapper = mountNode(NODE, { selectedPath: '7' })
     expect(wrapper.find('.tree-node-row').attributes('tabindex')).toBe('0')
     expect(wrapper.find('.tree-overflow-btn').attributes('tabindex')).toBe('0')
+  })
+})
+
+describe('ObjectTreeNode overflow button on demand', () => {
+  const NODE = { id: 7, name: 'switch-01', class: 'Node', status: 0 }
+  const IDLE = { selectedPath: '99' }
+
+  beforeEach(() => {
+    localStorage.clear()
+    pinia = createPinia()
+    setActivePinia(pinia)
+  })
+
+  it('holds the place of the button on an idle row', () => {
+    const wrapper = mountNode(NODE, IDLE)
+    expect(wrapper.find('.tree-overflow-btn').exists()).toBe(false)
+    expect(wrapper.find('.tree-overflow-placeholder').exists()).toBe(true)
+  })
+
+  it('shows it while the row is hovered', async () => {
+    const wrapper = mountNode(NODE, IDLE)
+    const row = wrapper.find('.tree-node-row')
+
+    await row.trigger('mouseenter')
+    expect(wrapper.find('.tree-overflow-btn').exists()).toBe(true)
+
+    await row.trigger('mouseleave')
+    expect(wrapper.find('.tree-overflow-btn').exists()).toBe(false)
+  })
+
+  it('keeps it while focus stays inside the row', async () => {
+    const wrapper = mountNode(NODE, IDLE)
+    const row = wrapper.find('.tree-node-row')
+
+    await row.trigger('focusin')
+    expect(wrapper.find('.tree-overflow-btn').exists()).toBe(true)
+
+    await row.trigger('focusout', { relatedTarget: wrapper.find('.tree-overflow-btn').element })
+    expect(wrapper.find('.tree-overflow-btn').exists()).toBe(true)
+
+    await row.trigger('focusout', { relatedTarget: document.body })
+    expect(wrapper.find('.tree-overflow-btn').exists()).toBe(false)
+  })
+
+  it('shows it on the selected row and on the row whose menu is open', () => {
+    expect(mountNode(NODE, { selectedPath: '7' }).find('.tree-overflow-btn').exists()).toBe(true)
+    expect(
+      mountNode(NODE, { ...IDLE, menuPath: '7' }).find('.tree-overflow-btn').exists(),
+    ).toBe(true)
+  })
+
+  it('leaves both out on a row without a menu', () => {
+    const wrapper = mountNode(NODE, { ...IDLE, hasMenu: () => false })
+    expect(wrapper.find('.tree-overflow-btn').exists()).toBe(false)
+    expect(wrapper.find('.tree-overflow-placeholder').exists()).toBe(false)
   })
 })
 

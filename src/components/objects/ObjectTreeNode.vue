@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Ban, Wrench } from 'lucide-vue-next'
 import ActionOverflowButton from '@/components/actions/ActionOverflowButton.vue'
 import ObjectIcon from '@/components/objects/ObjectIcon.vue'
@@ -103,7 +103,9 @@ function toggle(event) {
 }
 
 const { navBindings } = useNavTarget()
-const rowBindings = computed(() => navBindings(props.targetFor?.(props.node) ?? null, handleClick))
+const rowBindings = computed(() =>
+  navBindings(props.targetFor ? () => props.targetFor(props.node) : null, handleClick),
+)
 
 // ARIA flat tree pattern (`aria-level`, no `role="group"`): a row is never a DOM ancestor
 // of its children.
@@ -130,6 +132,23 @@ const rowTabIndex = computed(() => {
   if (isLead.value) return 0
   return hasSelection.value || props.depth > 0 ? -1 : 0
 })
+
+// The overflow button is a PrimeVue Button, most of a row's mount cost, and invisible until the
+// row is hovered, focused or selected; only rows that can show it (or hold the tab stop) get it.
+const hovered = ref(false)
+const focusWithin = ref(false)
+const showOverflow = computed(
+  () =>
+    hovered.value ||
+    focusWithin.value ||
+    isSelected.value ||
+    props.menuPath === nodePath.value ||
+    rowTabIndex.value === 0,
+)
+
+function handleFocusOut(event) {
+  focusWithin.value = event.currentTarget.contains(event.relatedTarget)
+}
 
 function handleKeydown(event) {
   handleTreeRowKeydown(event, {
@@ -189,6 +208,10 @@ function handleOverflowClick(event) {
       @dblclick="handleDblClick"
       @contextmenu="handleContextMenu"
       @keydown="handleKeydown"
+      @mouseenter="hovered = true"
+      @mouseleave="hovered = false"
+      @focusin="focusWithin = true"
+      @focusout="handleFocusOut"
     >
       <span
         v-for="(left, index) in guideOffsets"
@@ -239,13 +262,16 @@ function handleOverflowClick(event) {
         class="tree-node-status"
         :style="{ background: statusInfo.color, '--status-color': statusInfo.color }"
       />
-      <!-- Follows the row's roving tabindex rather than adding a tab stop per row. -->
-      <ActionOverflowButton
-        v-if="!hasMenu || hasMenu(node)"
-        class="tree-overflow-btn"
-        :tabindex="rowTabIndex"
-        @click="handleOverflowClick"
-      />
+      <template v-if="!hasMenu || hasMenu(node)">
+        <!-- Follows the row's roving tabindex rather than adding a tab stop per row. -->
+        <ActionOverflowButton
+          v-if="showOverflow"
+          class="tree-overflow-btn"
+          :tabindex="rowTabIndex"
+          @click="handleOverflowClick"
+        />
+        <span v-else class="tree-overflow-placeholder" aria-hidden="true" />
+      </template>
     </div>
     <template v-if="hasChildren && expanded">
       <ObjectTreeNode
@@ -394,6 +420,13 @@ function handleOverflowClick(event) {
 /* The row is its own stacking context, so the guides would paint over the accent fill. */
 .tree-node-row.selected .tree-indent-guide {
   display: none;
+}
+
+/* The button's size (ActionOverflowButton), so labels do not shift and rows keep their height. */
+.tree-overflow-placeholder {
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
 }
 
 :deep(.tree-overflow-btn) {

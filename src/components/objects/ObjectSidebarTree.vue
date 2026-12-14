@@ -245,7 +245,7 @@ const tabStopPath = computed(() => {
 
 function rootBindings(root) {
   return navBindings(
-    root.object && props.rootTargetFor ? props.rootTargetFor(root.object) : null,
+    root.object && props.rootTargetFor ? () => props.rootTargetFor(root.object) : null,
     (event) => {
       if (root.object) onSelect(root.object, rootPath(root), event)
     },
