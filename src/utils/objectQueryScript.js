@@ -14,6 +14,7 @@
  * Unlike legacy, the searched attributes are a fixed list, and the IP range tests the primary
  * address only.
  */
+import { capabilityByKey } from './nodeCapabilities'
 
 /** The legacy filter tab's search modes. */
 export const SEARCH_MODE = {
@@ -165,11 +166,34 @@ function ipClause(ipFrom, ipTo) {
   return `new InetAddress(ipAddr).inRange(${nxslString(ipFrom)}, ${nxslString(ipTo)})`
 }
 
+function capabilityTest(key, present) {
+  const capability = capabilityByKey(key)
+  if (!capability) return null
+  const mask = `0x${capability.bit.toString(16)}`
+  return `($object.capabilities & ${mask}) ${present ? '!=' : '=='} 0 /* ${capability.label} */`
+}
+
+/**
+ * Tests the `capabilities` bitmask: the named NXSL attributes are spelled unlike the document
+ * keys (`isDHCPServer`, `isSNMP`) and several capabilities have none. Only nodes match, either
+ * way. `&` on NULL aborts the query, so the class test comes first (`&&` short-circuits).
+ */
+function capabilityClause(withKeys, withoutKeys) {
+  const tests = [
+    ...withKeys.map((key) => capabilityTest(key, true)),
+    ...withoutKeys.map((key) => capabilityTest(key, false)),
+  ].filter(Boolean)
+  if (tests.length === 0) return null
+  return `(type == NODE\n   && ${tests.join('\n   && ')})`
+}
+
 /**
  * @typedef {object} ObjectFilterInput
  * @property {string} [text] - search string; empty matches everything
  * @property {string} [mode] - one of SEARCH_MODE
  * @property {string[]} [classes] - class names to keep; empty means every class
+ * @property {string[]} [withCapabilities] - capability keys a node must all have
+ * @property {string[]} [withoutCapabilities] - capability keys a node must all lack
  * @property {number[]} [zones] - zone UINs to keep; empty means every zone
  * @property {string} [ipFrom] - inclusive start of the IP range; needs ipTo to take effect
  * @property {string} [ipTo] - inclusive end of the IP range
@@ -186,6 +210,8 @@ export function compileObjectFilter(input = {}) {
     text = '',
     mode = SEARCH_MODE.NORMAL,
     classes = [],
+    withCapabilities = [],
+    withoutCapabilities = [],
     zones = [],
     ipFrom = '',
     ipTo = '',
@@ -195,6 +221,7 @@ export function compileObjectFilter(input = {}) {
 
   const clauses = [
     classClause(classes),
+    capabilityClause(withCapabilities, withoutCapabilities),
     zoneClause(zones),
     ipClause(String(ipFrom).trim(), String(ipTo).trim()),
     trimmed ? textClause(trimmed, mode) : null,

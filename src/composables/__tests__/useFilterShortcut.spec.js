@@ -194,7 +194,7 @@ describe('useFilterShortcut', () => {
       expect(document.activeElement).toBe(el('sidebar-filter'))
     })
 
-    it('stays in a field that is still filtering on chips', () => {
+    it('stays in a field whose own Escape still has a step to take', () => {
       el('row').focus()
       press('/')
       el('sidebar-filter').dataset.filterInput = 'active'

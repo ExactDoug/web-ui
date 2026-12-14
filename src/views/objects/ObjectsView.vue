@@ -72,6 +72,7 @@ import { moveObjectsToContainer } from '@/utils/moveToGroup'
 import { useObjectToolIcons, useObjectToolsForObject } from '@/queries/useObjectToolQueries'
 import { useObjectIcons } from '@/composables/useObjectIcons'
 import { useWorkingState } from '@/composables/useWorkingState'
+import { useCapabilityTreeFilter } from '@/composables/useCapabilityTreeFilter'
 import { buildToolsContent, getToolTypeIcon, injectToolsIntoMenu } from '@/utils/toolMenuUtils'
 import { objectTreeFilterDefs } from '@/filterDefs/objectTreeFilterDefs'
 import { buildCreateMenuItems, dispatchCreateObject } from '@/utils/createMenuItems'
@@ -902,6 +903,20 @@ const treeMenuRef = ref(null)
 const filterState = ref({ text: '', tokens: [] })
 
 useWorkingState('tree', { view: { filterState } })
+
+const {
+  loading: capabilityFilterLoading,
+  error: capabilityFilterError,
+  unknownValues: unknownCapabilities,
+  matches: matchesCapability,
+} = useCapabilityTreeFilter(filterState)
+
+// A half-typed `cap:` value would cost a server query per keystroke, so it filters nothing.
+const treeFilterState = computed(() =>
+  filterState.value.pendingToken?.key === 'cap'
+    ? { ...filterState.value, pendingToken: null }
+    : filterState.value,
+)
 const objectTreeStore = useObjectTreeStore()
 const connectionStore = useConnectionStore()
 const { expandedIds } = storeToRefs(objectTreeStore)
@@ -986,6 +1001,8 @@ function matchTreeToken(node, token) {
       return (node.comments ?? node.comment ?? '').toLowerCase().includes(val)
     case 'zone':
       return String(node.zoneUIN ?? '').includes(val)
+    case 'cap':
+      return matchesCapability(node)
     default:
       return false
   }
@@ -1035,11 +1052,16 @@ function filterTreeNodes(nodes, state, parentPath = '', expandedSet = filterExpa
   )
 }
 
-const filteredTree = computed(() => filterTreeNodes(objectTree.value, filterState.value))
+const filteredTree = computed(() => filterTreeNodes(objectTree.value, treeFilterState.value))
 
 const networkFilterExpandedIds = ref(new Set())
 const networkFilteredTree = computed(() =>
-  filterTreeNodes(networkObjectTree.value, filterState.value, '', networkFilterExpandedIds.value),
+  filterTreeNodes(
+    networkObjectTree.value,
+    treeFilterState.value,
+    '',
+    networkFilterExpandedIds.value,
+  ),
 )
 
 const effectiveExpandedIds = computed(() => {
@@ -1758,6 +1780,16 @@ watch(
         :filter-defs="objectTreeFilterDefs"
         placeholder="Filter objects..."
       />
+      <div v-if="unknownCapabilities.length" class="tree-error">
+        <i class="pi pi-exclamation-triangle" /> No capability named "{{ unknownCapabilities[0] }}"
+      </div>
+      <div v-else-if="capabilityFilterError" class="tree-error">
+        <i class="pi pi-exclamation-triangle" /> Capability filter failed:
+        {{ capabilityFilterError.message }}
+      </div>
+      <div v-else-if="capabilityFilterLoading && !loadingSubTree" class="tree-loading">
+        <i class="pi pi-spin pi-spinner" /> Finding nodes...
+      </div>
 
       <div v-if="loadingSubTree" class="tree-loading">
         <i class="pi pi-spin pi-spinner" /> Loading...

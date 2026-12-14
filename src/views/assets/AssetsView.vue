@@ -23,8 +23,8 @@ import { objectTarget } from '@/utils/routeTargets'
 import { buildCreateMenuItems } from '@/utils/createMenuItems'
 import { useObjectDeletionNavigation } from '@/composables/useObjectDeletionNavigation'
 import { useWorkingState } from '@/composables/useWorkingState'
+import { useFilteredObjectTree } from '@/composables/useFilteredObjectTree'
 import { findNodeByPath } from '@/utils/objectTreeNavigation'
-import { filterObjectTree } from '@/utils/objectTreeSort'
 
 const PERSPECTIVE_ID = 'assets'
 const DEFAULT_ROOT_ID = 5
@@ -147,7 +147,11 @@ watch(
   { immediate: true },
 )
 
-const filteredTree = computed(() => filterObjectTree(objectTree.value, filterState.value.text))
+const { filteredTree, shownExpandedIds } = useFilteredObjectTree(
+  objectTree,
+  () => filterState.value.text,
+  expandedIds,
+)
 
 function handleToggle(path) {
   const next = new Set(expandedIds.value)
@@ -408,7 +412,7 @@ watch([viewIdFromRoute, currentObjectClass], ([viewId, objectClass]) => {
       <ObjectSidebarTree
         ref="treeRef"
         :roots="treeRoots"
-        :expanded-ids="expandedIds"
+        :expanded-ids="shownExpandedIds"
         :selected-path="selectedPath"
         :loading="loadingTree"
         :target-for="treeNodeTarget"

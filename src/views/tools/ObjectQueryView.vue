@@ -3,8 +3,8 @@
  * The simple filter compiles to NXSL (utils/objectQueryScript), so both modes run through
  * `POST /v1/objects/query` and "Show as query" can hand the form's script to the editor.
  *
- * The URL is the state: `?text=&mode=&class=&zone=&from=&to=&root=` for a filter, `?q=` for a
- * script. Nothing runs until Search is pressed: a query walks every readable object.
+ * The URL is the state: `?text=&mode=&class=&cap=&nocap=&zone=&from=&to=&root=` for a filter,
+ * `?q=` for a script. Nothing runs until Search is pressed: a query walks every readable object.
  */
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -264,7 +264,7 @@ function applySavedQuery(query) {
       v-if="!hasQuery"
       icon="pi pi-search"
       title="Find an object"
-      message="Enter a search string, narrow by class, zone or IP range, then press Search. An empty filter would match every object, so nothing runs until you ask."
+      message="Enter a search string, narrow by class, capability, zone or IP range, then press Search. An empty filter would match every object, so nothing runs until you ask."
       class="query-prompt"
     />
 

@@ -1,6 +1,9 @@
+import { CAPABILITY_LABELS_SORTED } from '@/utils/nodeCapabilities'
+
 /**
  * The prefixChar shortcuts mirror the legacy client's filter syntax. ip and exactip tokens match
- * nothing when the tree data carries no addresses.
+ * nothing when the tree data carries no addresses. `cap` is not in legacy; the tree rows carry
+ * no capabilities, so it is answered by an object query.
  *
  * @type {Array<import('@/components/common/SmartFilterInput.vue').FilterDef>}
  */
@@ -33,5 +36,12 @@ export const objectTreeFilterDefs = [
     label: 'Zone',
     description: 'Search by zone ID (@5 or zone:5)',
     type: 'text',
+  },
+  {
+    key: 'cap',
+    label: 'Capability',
+    description: 'Nodes with a capability (cap:DHCP Server)',
+    type: 'enum',
+    options: CAPABILITY_LABELS_SORTED,
   },
 ]

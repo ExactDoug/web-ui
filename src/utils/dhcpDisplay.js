@@ -103,7 +103,7 @@ export function toLeaseRow(entry, index, scopeLabels = new Map()) {
     clientId: entry.clientId || null,
     scopeId,
     scope: scopeId ? (scopeLabels.get(scopeId) ?? scopeId) : null,
-    type: typeLabel.get(entry.type) ?? null,
+    type: typeLabel.get(entry.type) ?? 'Unknown',
     typeSort: typeIndex.get(entry.type) ?? null,
     state: stateLabel.get(entry.state) ?? 'Unknown',
     stateSort: stateIndex.get(entry.state) ?? null,

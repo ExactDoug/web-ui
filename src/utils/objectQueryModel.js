@@ -3,6 +3,7 @@
  * (the script) puts the view in advanced mode.
  */
 
+import { capabilityByKey } from './nodeCapabilities'
 import { SEARCH_MODE, compileObjectFilter, STANDARD_FIELDS } from './objectQueryScript'
 
 /** Matches the legacy finder's result ceiling. */
@@ -14,6 +15,9 @@ export function createModel() {
     text: '',
     mode: SEARCH_MODE.NORMAL,
     classes: [],
+    /** Capability keys (`isDhcpServer`) a node must all have, or all lack. */
+    withCapabilities: [],
+    withoutCapabilities: [],
     zones: [],
     ipFrom: '',
     ipTo: '',
@@ -46,6 +50,8 @@ export function toQuery(model) {
     if (model.text.trim()) query.text = model.text.trim()
     if (model.mode !== SEARCH_MODE.NORMAL) query.mode = model.mode
     if (model.classes.length) query.class = model.classes.join(',')
+    if (model.withCapabilities.length) query.cap = model.withCapabilities.join(',')
+    if (model.withoutCapabilities.length) query.nocap = model.withoutCapabilities.join(',')
     if (model.zones.length) query.zone = model.zones.join(',')
     if (model.ipFrom.trim()) query.from = model.ipFrom.trim()
     if (model.ipTo.trim()) query.to = model.ipTo.trim()
@@ -67,6 +73,8 @@ export function fromQuery(query = {}) {
   model.text = str(query.text)
   if (Object.values(SEARCH_MODE).includes(query.mode)) model.mode = query.mode
   model.classes = splitList(str(query.class))
+  model.withCapabilities = splitList(str(query.cap)).filter(capabilityByKey)
+  model.withoutCapabilities = splitList(str(query.nocap)).filter(capabilityByKey)
   model.zones = splitList(str(query.zone)).map(Number).filter(Number.isFinite)
   model.ipFrom = str(query.from)
   model.ipTo = str(query.to)

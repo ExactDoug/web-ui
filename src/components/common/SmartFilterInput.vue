@@ -48,6 +48,8 @@ const isFocused = ref(false)
 // null = key-selection mode; string = value-selection mode (the pending key)
 const pendingKey = ref(null)
 const activeIndex = ref(-1)
+// Closed by adding a chip or by Escape, until the user types, presses an arrow or clicks the box.
+const listDismissed = ref(false)
 let debounceTimer = null
 // Escape on an empty box leaves it (useFilterShortcut); that blur needs no grace period.
 let escapePressed = false
@@ -66,13 +68,18 @@ const pendingKeyDef = computed(() => {
 const showKeyDropdown = computed(
   () =>
     isFocused.value &&
+    !listDismissed.value &&
     props.filterDefs != null &&
     props.filterDefs.length > 0 &&
     pendingKey.value === null,
 )
 
 const showValueDropdown = computed(
-  () => isFocused.value && pendingKey.value !== null && pendingKeyDef.value?.type === 'enum',
+  () =>
+    isFocused.value &&
+    !listDismissed.value &&
+    pendingKey.value !== null &&
+    pendingKeyDef.value?.type === 'enum',
 )
 
 const filteredKeySuggestions = computed(() => {
@@ -86,10 +93,19 @@ const filteredKeySuggestions = computed(() => {
 })
 
 const filteredValueOptions = computed(() => {
-  if (!pendingKeyDef.value?.options) return []
-  const search = inputText.value.toLowerCase()
-  if (!search) return pendingKeyDef.value.options
-  return pendingKeyDef.value.options.filter((o) => o.toLowerCase().includes(search))
+  const options = pendingKeyDef.value?.options
+  if (!options) return []
+  const search = inputText.value.trim().toLowerCase()
+  if (!search) return options
+  // Exact, then prefix, then substring, so the top row is the likeliest pick ("vnc": VNC first).
+  const rank = (option) => {
+    const text = option.toLowerCase()
+    if (text === search) return 0
+    return text.startsWith(search) ? 1 : 2
+  }
+  return options
+    .filter((o) => o.toLowerCase().includes(search))
+    .sort((a, b) => rank(a) - rank(b))
 })
 
 // Focus never leaves the input; suggestion rows are referenced through
@@ -106,12 +122,27 @@ const isListOpen = computed(
     (showValueDropdown.value && filteredValueOptions.value.length > 0),
 )
 
+/**
+ * What Escape still does inside the field, in order; null hands the keyboard back. Chips are
+ * never removed by Escape. Over an empty box the open list just closes with the field.
+ */
+const escapeStep = computed(() => {
+  if (pendingKey.value !== null) return 'pending'
+  if (isListOpen.value && hasContent.value) return 'list'
+  if (inputText.value) return 'text'
+  return null
+})
+
 const activeOptionId = computed(() =>
   isListOpen.value && activeIndex.value >= 0 ? optionId(activeIndex.value) : undefined,
 )
 
+// An enum value must come from its list, so once something is typed Enter takes the top match.
+// Key lookup is not preselected: that text also filters by name.
 watch([filteredKeySuggestions, filteredValueOptions, showKeyDropdown, showValueDropdown], () => {
-  activeIndex.value = -1
+  const typedValue =
+    showValueDropdown.value && inputText.value.trim() && filteredValueOptions.value.length > 0
+  activeIndex.value = typedValue ? 0 : -1
 })
 
 watch(activeIndex, () => {
@@ -125,8 +156,14 @@ function focusInput() {
   inputRef.value?.focus()
 }
 
+function openList() {
+  listDismissed.value = false
+  focusInput()
+}
+
 function onFocus() {
   isFocused.value = true
+  listDismissed.value = false
   escapePressed = false
 }
 
@@ -161,6 +198,7 @@ function emitImmediate(text, newTokens, pendingToken = null) {
 }
 
 function onInput() {
+  listDismissed.value = false
   const val = inputText.value
 
   // Value entry emits without debounce: filtering is in-memory, and Enter then creates the chip
@@ -233,7 +271,10 @@ function onKeydown(event) {
 
   switch (event.key) {
     case 'ArrowDown':
-      if (isShowingAny) {
+      if (listDismissed.value) {
+        event.preventDefault()
+        listDismissed.value = false
+      } else if (isShowingAny) {
         event.preventDefault()
         activeIndex.value = Math.min(activeIndex.value + 1, items.length - 1)
       }
@@ -263,12 +304,16 @@ function onKeydown(event) {
 
     case 'Escape':
       event.preventDefault()
-      if (pendingKey.value !== null) {
+      if (escapeStep.value === 'pending') {
         pendingKey.value = null
         inputText.value = ''
+        listDismissed.value = true
         emitImmediate(props.modelValue?.text ?? '', tokens.value, null)
-      } else if (hasContent.value) {
-        clearAll()
+      } else if (escapeStep.value === 'list') {
+        listDismissed.value = true
+      } else if (escapeStep.value === 'text') {
+        inputText.value = ''
+        emitImmediate('', tokens.value)
       }
       break
 
@@ -310,7 +355,9 @@ function confirmValue(value) {
   focusInput()
 }
 
+// The list closes so the result shows; focus stays for the next filter.
 function addToken(key, value) {
+  listDismissed.value = true
   emitImmediate(props.modelValue?.text ?? '', [...tokens.value, { key, value }])
 }
 
@@ -361,7 +408,7 @@ onUnmounted(() => {
   >
     <!-- Click anywhere puts the caret in the input; the input itself is the tab stop. -->
     <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions, vuejs-accessibility/click-events-have-key-events -->
-    <div class="filter-inner" @click="focusInput">
+    <div class="filter-inner" @click="openList">
       <i class="pi pi-search filter-icon" />
 
       <span v-for="(token, i) in tokens" :key="i" class="filter-chip">
@@ -381,12 +428,12 @@ onUnmounted(() => {
       <span v-if="pendingKey" class="filter-pending-key">{{ pendingKey }}:</span>
 
       <!-- `data-filter-input` is what the `/` shortcut looks for (useFilterShortcut). Its value
-           says whether the filter narrows anything (it can be down to chips with the box empty),
-           which keeps Escape a two-step: clear first, then hand the keyboard back. -->
+           says whether Escape still acts in the field (escapeStep); once it does not, Escape
+           hands the keyboard back with the chips kept. -->
       <input
         ref="inputRef"
         v-model="inputText"
-        :data-filter-input="hasContent ? 'active' : ''"
+        :data-filter-input="escapeStep ? 'active' : ''"
         class="filter-text-input"
         :placeholder="
           tokens.length === 0 && !pendingKey ? placeholder : pendingKey ? 'type value...' : ''

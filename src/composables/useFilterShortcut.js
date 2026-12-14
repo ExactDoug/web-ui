@@ -5,9 +5,9 @@ import { focusWithRing } from '@/utils/focusRing'
 /**
  * `/` focuses the filter field nearest to where the user is, searching outward from the focused
  * element (or the last click that focused nothing, e.g. on a canvas). Inside a dialog only the
- * dialog's filter is reachable. Escape on an empty field returns focus to where `/` took it from,
- * or just leaves the field when it was reached some other way, except inside a dialog, where
- * Escape closes the dialog.
+ * dialog's filter is reachable. Escape on a field with nothing left to undo (chips may remain)
+ * returns focus to where `/` took it from, or just leaves the field when it was reached some
+ * other way, except inside a dialog, where Escape closes the dialog.
  *
  * Filter fields are marked with `data-filter-input`; disabled, read-only and hidden ones are
  * skipped.
@@ -38,16 +38,16 @@ function usableField(marked) {
   return isRendered(field) ? field : null
 }
 
-// SmartFilterInput sets the marker to `active` while it holds chips: the text box looks empty,
-// but Escape must still clear the filter.
-function isNarrowing(field) {
+// SmartFilterInput sets the marker to `active` while its own Escape still has a step to take
+// (closing a list over chips, cancelling a value being typed), when the text box can look empty.
+function escapeActsInField(field) {
   return field.closest(FILTER_FIELD_SELECTOR)?.dataset.filterInput === 'active'
 }
 
 function isEmptyFilter(target) {
   const marked = target instanceof Element ? target.closest(FILTER_FIELD_SELECTOR) : null
   if (!marked || usableField(marked) !== target) return false
-  return target.value === '' && !isNarrowing(target)
+  return target.value === '' && !escapeActsInField(target)
 }
 
 function fieldWithin(root) {

@@ -22,12 +22,29 @@ describe('toQuery / fromQuery', () => {
       text: 'core-sw',
       mode: SEARCH_MODE.REGEXP,
       classes: ['Node', 'Interface'],
+      withCapabilities: ['isDhcpServer', 'isSnmp'],
+      withoutCapabilities: ['isNativeAgent'],
       zones: [0, 5],
       ipFrom: '10.0.0.1',
       ipTo: '10.0.0.99',
       rootObjectId: 12,
     }
     expect(fromQuery(toQuery(model))).toEqual(model)
+  })
+
+  it('carries capabilities as document keys in cap and nocap', () => {
+    const model = {
+      ...createModel(),
+      withCapabilities: ['isDhcpServer'],
+      withoutCapabilities: ['isNativeAgent', 'isSnmp'],
+    }
+    expect(toQuery(model)).toEqual({ cap: 'isDhcpServer', nocap: 'isNativeAgent,isSnmp' })
+  })
+
+  it('drops capability keys it does not know from a hand-edited link', () => {
+    const model = fromQuery({ cap: 'isDhcpServer,isTeapot', nocap: 'DHCP Server' })
+    expect(model.withCapabilities).toEqual(['isDhcpServer'])
+    expect(model.withoutCapabilities).toEqual([])
   })
 
   it('serializes a script instead of the form fields when one is set', () => {
@@ -63,6 +80,7 @@ describe('isBlank', () => {
     expect(isBlank(createModel())).toBe(true)
     expect(isBlank({ ...createModel(), text: 'core' })).toBe(false)
     expect(isBlank({ ...createModel(), classes: ['Node'] })).toBe(false)
+    expect(isBlank({ ...createModel(), withCapabilities: ['isDhcpServer'] })).toBe(false)
     expect(isBlank({ ...createModel(), script: 'true' })).toBe(false)
   })
 })

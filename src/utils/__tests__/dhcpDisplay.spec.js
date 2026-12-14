@@ -136,7 +136,7 @@ describe('toLeaseRow', () => {
       },
       0,
     )
-    expect(row.type).toBeNull()
+    expect(row.type).toBe('Unknown')
     expect(row.typeSort).toBeNull()
     expect(row.state).toBe('Unknown')
     expect(row.stateSort).toBeNull()

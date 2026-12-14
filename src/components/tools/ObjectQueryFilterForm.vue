@@ -5,6 +5,7 @@ import MultiSelect from 'primevue/multiselect'
 import RadioButton from 'primevue/radiobutton'
 import ObjectPickerField from '@/components/objects/ObjectPickerField.vue'
 import { useZoneNames } from '@/queries/useObjectQueries'
+import { NODE_CAPABILITIES } from '@/utils/nodeCapabilities'
 import { getClassLabel } from '@/utils/objectUtils'
 import { QUERYABLE_CLASSES, SEARCH_MODE_OPTIONS } from '@/utils/objectQueryScript'
 
@@ -29,6 +30,18 @@ const classOptions = computed(() =>
   QUERYABLE_CLASSES.map((name) => ({ value: name, label: getClassLabel(name) })).sort((a, b) =>
     a.label.localeCompare(b.label),
   ),
+)
+
+const capabilityOptions = NODE_CAPABILITIES.map(({ key, label }) => ({ value: key, label })).sort(
+  (a, b) => a.label.localeCompare(b.label),
+)
+
+// A capability picked on one side would match nothing on the other.
+const withOptions = computed(() =>
+  capabilityOptions.filter((option) => !model.value.withoutCapabilities.includes(option.value)),
+)
+const withoutOptions = computed(() =>
+  capabilityOptions.filter((option) => !model.value.withCapabilities.includes(option.value)),
 )
 </script>
 
@@ -87,38 +100,79 @@ const classOptions = computed(() =>
       </div>
     </fieldset>
 
-    <fieldset class="filter-group">
-      <legend class="group-legend">Class filter</legend>
-      <MultiSelect
-        v-model="model.classes"
-        :options="classOptions"
-        option-label="label"
-        option-value="value"
-        display="chip"
-        filter
-        show-clear
-        placeholder="Any class"
-        class="multi"
-        :max-selected-labels="4"
-        selected-items-label="{0} classes"
-      />
-    </fieldset>
+    <div class="filter-column">
+      <fieldset class="filter-group">
+        <legend class="group-legend">Class filter</legend>
+        <MultiSelect
+          v-model="model.classes"
+          :options="classOptions"
+          option-label="label"
+          option-value="value"
+          display="chip"
+          filter
+          show-clear
+          placeholder="Any class"
+          class="multi"
+          :max-selected-labels="4"
+          selected-items-label="{0} classes"
+        />
+      </fieldset>
 
-    <fieldset v-if="zoningEnabled" class="filter-group">
-      <legend class="group-legend">Zone filter</legend>
-      <MultiSelect
-        v-model="model.zones"
-        :options="zoneOptions"
-        option-label="label"
-        option-value="value"
-        display="chip"
-        show-clear
-        placeholder="Any zone"
-        class="multi"
-        :max-selected-labels="4"
-        selected-items-label="{0} zones"
-      />
-      <p class="group-note">Objects that belong to no zone always match.</p>
+      <fieldset v-if="zoningEnabled" class="filter-group">
+        <legend class="group-legend">Zone filter</legend>
+        <MultiSelect
+          v-model="model.zones"
+          :options="zoneOptions"
+          option-label="label"
+          option-value="value"
+          display="chip"
+          show-clear
+          placeholder="Any zone"
+          class="multi"
+          :max-selected-labels="4"
+          selected-items-label="{0} zones"
+        />
+        <p class="group-note">Objects that belong to no zone always match.</p>
+      </fieldset>
+    </div>
+
+    <fieldset class="filter-group">
+      <legend class="group-legend">Capability filter</legend>
+      <div class="capability-field">
+        <label for="capabilities-with" class="field-label">Has all of</label>
+        <MultiSelect
+          v-model="model.withCapabilities"
+          input-id="capabilities-with"
+          :options="withOptions"
+          option-label="label"
+          option-value="value"
+          display="chip"
+          filter
+          show-clear
+          placeholder="Any capability"
+          class="multi"
+          :max-selected-labels="4"
+          selected-items-label="{0} capabilities"
+        />
+      </div>
+      <div class="capability-field">
+        <label for="capabilities-without" class="field-label">Has none of</label>
+        <MultiSelect
+          v-model="model.withoutCapabilities"
+          input-id="capabilities-without"
+          :options="withoutOptions"
+          option-label="label"
+          option-value="value"
+          display="chip"
+          filter
+          show-clear
+          placeholder="No exclusions"
+          class="multi"
+          :max-selected-labels="4"
+          selected-items-label="{0} capabilities"
+        />
+      </div>
+      <p class="group-note">Only nodes match a capability filter.</p>
     </fieldset>
   </div>
 </template>
@@ -135,6 +189,13 @@ const classOptions = computed(() =>
   .filter-form {
     grid-template-columns: 1fr;
   }
+}
+
+.filter-column {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
 }
 
 .filter-group {
@@ -197,6 +258,12 @@ const classOptions = computed(() =>
 .field-label {
   font-size: 0.8125rem;
   color: var(--p-text-muted-color);
+}
+
+.capability-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
 }
 
 .ip-input {

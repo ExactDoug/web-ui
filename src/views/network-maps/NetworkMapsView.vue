@@ -84,8 +84,8 @@ import { mapObjectEntries } from '@/utils/networkMapObjectList'
 import { buildCreateMenuItems } from '@/utils/createMenuItems'
 import { useObjectDeletionNavigation } from '@/composables/useObjectDeletionNavigation'
 import { useWorkingState } from '@/composables/useWorkingState'
+import { useFilteredObjectTree } from '@/composables/useFilteredObjectTree'
 import { findNodeByPath } from '@/utils/objectTreeNavigation'
-import { filterObjectTree } from '@/utils/objectTreeSort'
 import { pollTypesForClass } from '@/utils/pollTypes'
 
 const DEFAULT_ROOT_ID = 6
@@ -148,7 +148,11 @@ watch(
   { immediate: true },
 )
 
-const filteredTree = computed(() => filterObjectTree(mapTree.value, filterState.value.text))
+const { filteredTree, shownExpandedIds } = useFilteredObjectTree(
+  mapTree,
+  () => filterState.value.text,
+  expandedIds,
+)
 
 function handleToggle(path) {
   const next = new Set(expandedIds.value)
@@ -1762,7 +1766,7 @@ function handleEdgeContextMenu(event, edgeData) {
       <ObjectSidebarTree
         ref="treeRef"
         :roots="treeRoots"
-        :expanded-ids="expandedIds"
+        :expanded-ids="shownExpandedIds"
         :selected-path="selectedPath"
         :loading="loadingTree"
         :error="treeIsError ? treeError : null"

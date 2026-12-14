@@ -52,6 +52,9 @@ const OBJECTS = {
   302: { id: 302, name: 'UPS-A', class: 'PowerDomain' },
 }
 
+// What the `cap:` filter's object query answers.
+const capabilityRows = ref(undefined)
+
 const TREES = {
   1: [],
   2: [
@@ -79,6 +82,7 @@ vi.mock('@/queries/useObjectQueries', () => ({
     error: ref(null),
   }),
   useObjectsByIds: () => ({ objectsById: ref(new Map()), isFetching: ref(false) }),
+  useObjectQuery: () => ({ data: capabilityRows, isLoading: ref(false), error: ref(null) }),
   useBindObjectChild: () => ({ mutateAsync: vi.fn() }),
   useUnbindObjectChild: () => ({ mutateAsync: vi.fn() }),
   useMoveObject: () => ({ mutateAsync: vi.fn() }),
@@ -112,6 +116,7 @@ const ViewTabBar = (await import('@/components/views/ViewTabBar.vue')).default
 const ViewAddMenu = (await import('@/components/views/ViewAddMenu.vue')).default
 const ViewContainer = (await import('@/components/views/ViewContainer.vue')).default
 const ObjectSidebarTree = (await import('@/components/objects/ObjectSidebarTree.vue')).default
+const SidebarFilter = (await import('@/components/layout/SidebarFilter.vue')).default
 const { moduleRegistry } = await import('@/modules')
 const { useViewStore } = await import('@/stores/viewStore')
 
@@ -148,6 +153,47 @@ beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
   moduleRegistry.setServerComponents(null)
+  capabilityRows.value = undefined
+})
+
+describe('ObjectsView - capability filter', () => {
+  const treeIds = (wrapper) =>
+    wrapper
+      .findComponent(ObjectSidebarTree)
+      .props('roots')[0]
+      .nodes.map((node) => node.id)
+
+  async function filterBy(wrapper, state) {
+    wrapper.findComponent(SidebarFilter).vm.$emit('update:modelValue', { text: '', ...state })
+    await flushPromises()
+  }
+
+  it('keeps only the nodes the capability query returned', async () => {
+    capabilityRows.value = [{ object: { id: 108, class: 'Node' }, fields: {} }]
+    const { wrapper } = await mountAt('/infrastructure/10/status')
+
+    await filterBy(wrapper, { tokens: [{ key: 'cap', value: 'Agent' }] })
+
+    expect(treeIds(wrapper)).toEqual([108])
+  })
+
+  it('does not filter on a capability still being typed', async () => {
+    const { wrapper } = await mountAt('/infrastructure/10/status')
+    const all = treeIds(wrapper)
+
+    await filterBy(wrapper, { tokens: [], pendingToken: { key: 'cap', value: 'Ag' } })
+
+    expect(treeIds(wrapper)).toEqual(all)
+  })
+
+  it('says so when a typed capability does not exist', async () => {
+    const { wrapper } = await mountAt('/infrastructure/10/status')
+
+    await filterBy(wrapper, { tokens: [{ key: 'cap', value: 'teapot' }] })
+
+    expect(treeIds(wrapper)).toEqual([])
+    expect(wrapper.find('.tree-error').text()).toContain('No capability named "teapot"')
+  })
 })
 
 describe('ObjectsView - view resolution', () => {

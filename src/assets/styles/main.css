@@ -103,7 +103,8 @@
   --p-surface-ground: #0f172a;
   --p-surface-card: #1e293b;
   --p-surface-border: #334155;
-  --p-surface-hover: #1e293b;
+  /* One step above the card, as in light: equal to it, a hover on a card or overlay is invisible. */
+  --p-surface-hover: #334155;
   --p-surface-overlay: #1e293b;
   --p-primary-color: #34d399;
   --p-primary-contrast-color: #022c22;

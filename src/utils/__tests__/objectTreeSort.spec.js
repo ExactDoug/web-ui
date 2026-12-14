@@ -85,4 +85,23 @@ describe('filterObjectTree', () => {
   it('returns nothing when nothing matches', () => {
     expect(filterObjectTree(tree, 'nosuchthing')).toEqual([])
   })
+
+  it('collects the row path of every parent of a match, deep ones included', () => {
+    const deep = [group('Sites', [group('Riga', [dash('Core', 7)], 5)], 2), dash('Other', 9)]
+    const expandPaths = new Set()
+    filterObjectTree(deep, 'core', expandPaths)
+    expect([...expandPaths].sort()).toEqual(['2', '2-5'])
+  })
+
+  it('opens nothing for a group that matches only by its own name', () => {
+    const expandPaths = new Set()
+    filterObjectTree(tree, 'fix', expandPaths)
+    expect(expandPaths.size).toBe(0)
+  })
+
+  it('opens nothing without a filter', () => {
+    const expandPaths = new Set()
+    filterObjectTree(tree, '', expandPaths)
+    expect(expandPaths.size).toBe(0)
+  })
 })

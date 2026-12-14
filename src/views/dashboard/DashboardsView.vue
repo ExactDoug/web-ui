@@ -30,8 +30,8 @@ import { buildCreateMenuItems } from '@/utils/createMenuItems'
 import { dashboardTarget } from '@/utils/routeTargets'
 import { useObjectDeletionNavigation } from '@/composables/useObjectDeletionNavigation'
 import { useWorkingState } from '@/composables/useWorkingState'
+import { useFilteredObjectTree } from '@/composables/useFilteredObjectTree'
 import { findNodeByPath } from '@/utils/objectTreeNavigation'
-import { filterObjectTree } from '@/utils/objectTreeSort'
 import { pollTypesForClass } from '@/utils/pollTypes'
 
 const DEFAULT_ROOT_ID = 7
@@ -83,7 +83,11 @@ watch(
   { immediate: true },
 )
 
-const filteredTree = computed(() => filterObjectTree(dashboardTree.value, filterState.value.text))
+const { filteredTree, shownExpandedIds } = useFilteredObjectTree(
+  dashboardTree,
+  () => filterState.value.text,
+  expandedIds,
+)
 
 function handleToggle(path) {
   const next = new Set(expandedIds.value)
@@ -414,7 +418,7 @@ function handleDiscard() {
         ref="treeRef"
         data-tour="object-tree"
         :roots="treeRoots"
-        :expanded-ids="expandedIds"
+        :expanded-ids="shownExpandedIds"
         :selected-path="selectedPath"
         :loading="loadingTree"
         :error="treeIsError ? treeError : null"

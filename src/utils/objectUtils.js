@@ -33,6 +33,7 @@ import {
 } from 'lucide-vue-next'
 import { useTheme } from '@/composables/useTheme'
 import { dciOriginName } from '@/utils/dciCodes'
+import { NODE_CAPABILITIES } from '@/utils/nodeCapabilities'
 import { secondsSince } from '@/utils/timeFormat'
 
 // Reactive: computeds reading `isDark.value` re-run when the theme toggles.
@@ -506,50 +507,9 @@ export function ipSortKey(ipObj) {
     .join('.')
 }
 
-const CAPABILITY_LABELS = {
-  isSnmp: 'SNMP',
-  isNativeAgent: 'Agent',
-  isBridge: 'Bridge',
-  isRouter: 'Router',
-  isLocalMgmt: 'Management Server',
-  isPrinter: 'Printer',
-  isOspf: 'OSPF',
-  isSsh: 'SSH',
-  isNetconf: 'NETCONF',
-  isCdp: 'CDP',
-  isNdp: 'NDP',
-  isLldp: 'LLDP',
-  isVrrp: 'VRRP',
-  hasVlans: 'VLANs',
-  is8021x: '802.1x',
-  isStp: 'STP',
-  hasEntityMib: 'Entity MIB',
-  hasIfxTable: 'ifXTable',
-  hasAgentIfxCounters: 'Agent ifX Counters',
-  hasWinPdh: 'Windows PDH',
-  isWifiController: 'WiFi Controller',
-  isWifiAp: 'WiFi AP',
-  isSmclp: 'SMCLP',
-  isNewPolicyTypes: 'New Policy Types',
-  hasUserAgent: 'User Agent',
-  isEthernetIp: 'EtherNet/IP',
-  isModbusTcp: 'Modbus TCP',
-  isProfinet: 'PROFINET',
-  hasFileManager: 'File Manager',
-  lldpV2Mib: 'LLDP v2 MIB',
-  emulatedEntityMib: 'Emulated Entity MIB',
-  deviceView: 'Device View',
-  isVnc: 'VNC',
-  isLocalVnc: 'Local VNC',
-  registeredForBackup: 'Config Backup',
-  hasServiceManager: 'Service Manager',
-  isDhcpServer: 'DHCP Server',
-  snmpGetBulk: 'SNMP GETBULK',
-}
-
 export function getCapabilityEntries(capabilities) {
   if (!capabilities) return []
-  return Object.entries(CAPABILITY_LABELS).map(([key, label]) => ({
+  return NODE_CAPABILITIES.map(({ key, label }) => ({
     key,
     label,
     active: !!capabilities[key],

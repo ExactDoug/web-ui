@@ -158,6 +158,55 @@ describe('compileObjectFilter — IP range', () => {
   })
 })
 
+describe('compileObjectFilter - capability filter', () => {
+  it('tests the capabilities bitmask, labelled for the advanced editor', () => {
+    const { script } = compileObjectFilter({ withCapabilities: ['isDhcpServer'] })
+    expect(script).toBe(
+      '(type == NODE\n   && ($object.capabilities & 0x10000000000) != 0 /* DHCP Server */)',
+    )
+  })
+
+  it('tests for zero when a capability must be missing', () => {
+    const { script } = compileObjectFilter({ withoutCapabilities: ['isNativeAgent'] })
+    expect(script).toContain('($object.capabilities & 0x2) == 0 /* Agent */')
+  })
+
+  it('needs every capability on both sides, under one node test that comes first', () => {
+    const { script } = compileObjectFilter({
+      withCapabilities: ['isSnmp', 'isRouter'],
+      withoutCapabilities: ['isNativeAgent'],
+    })
+    // `&` on a non-node's NULL capabilities would abort the whole query.
+    expect(script.startsWith('(type == NODE\n   && ')).toBe(true)
+    expect(script.match(/\$object\.capabilities/g)).toHaveLength(3)
+    expect(script).toContain('& 0x1) != 0')
+    expect(script).toContain('& 0x8) != 0')
+    expect(script).toContain('& 0x2) == 0')
+    expect(script).not.toContain('||')
+  })
+
+  it('ignores keys it does not know, rather than testing a missing bit', () => {
+    expect(compileObjectFilter({ withCapabilities: ['isTeapot'] }).script).toBe('true')
+  })
+
+  it('follows the class filter and precedes the rest', () => {
+    const { script } = compileObjectFilter({
+      text: 'sw',
+      classes: ['Node'],
+      withCapabilities: ['isBridge'],
+      zones: [0],
+    })
+    const lines = script.split('\n&& ')
+    expect(lines[0]).toBe('type == NODE')
+    expect(lines[1]).toContain('$object.capabilities & 0x4')
+    expect(lines[2]).toContain('zoneUIN')
+  })
+
+  it('makes the filter non-empty', () => {
+    expect(isEmptyFilter({ withoutCapabilities: ['isNativeAgent'] })).toBe(false)
+  })
+})
+
 describe('compileObjectFilter — combination and fields', () => {
   it('ANDs every active clause in a stable order', () => {
     const { script } = compileObjectFilter({
