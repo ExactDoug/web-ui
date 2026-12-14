@@ -2372,6 +2372,15 @@ async function exportSvg() {
   if (mapBackdrop.value.type === 'geo') {
     throw new Error('Geographical tile backgrounds are not supported by SVG export')
   }
+  if (props.mapData.elements.some((element) => element.type === 'unknown')) {
+    throw new Error('Map contains unsupported elements')
+  }
+  if (props.mapData.elements.some((element) => element.type === 'object' && !element.objectName)) {
+    throw new Error('Some map objects could not be resolved')
+  }
+  if (cy.edges().length !== props.mapData.links.length) {
+    throw new Error('Some map links could not be resolved')
+  }
   if (objectIcons) {
     const guids = customImageGuids(
       props.mapData.elements.filter((e) => e.type === 'object'),

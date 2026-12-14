@@ -14,7 +14,8 @@ tile backgrounds and self-loop edge geometry are not supported in this prototype
 DCI rule-based images retain the renderer's existing limitation to default images.
 Custom icons use the existing registry and its fallback behavior; fonts are referenced by
 family, not embedded. Arrowheads are vector approximations. Missing required decoration
-images or invalid edge geometry stop the export rather than silently omitting them.
+images, unresolved objects or links, unsupported elements, and invalid edge geometry stop
+the export rather than silently omitting them.
 There is no server mutation or persistent rendering service.
 
 Verification before merging:

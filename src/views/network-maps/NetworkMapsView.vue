@@ -1099,10 +1099,12 @@ async function handleSvgExport() {
   exportMapData.value = snapshot
   try {
     await nextTick()
-    await waitForSvgExport(() => !fetchingMapDcis.value && !placeholderMapDcis.value &&
-      !fetchingMapImages.value && mapImageGuids.value.every(
-        (guid) => Object.hasOwn(mapImageUrls.value ?? {}, guid),
-      ))
+    await waitForSvgExport(
+      () =>
+        (!mapDciSources.value.length || (!fetchingMapDcis.value && !placeholderMapDcis.value)) &&
+        !fetchingMapImages.value &&
+        mapImageGuids.value.every((guid) => Object.hasOwn(mapImageUrls.value ?? {}, guid)),
+    )
     if (mapDciError.value && mapDciSources.value.length) {
       throw new Error('Map data collection values could not be loaded')
     }
