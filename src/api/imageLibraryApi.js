@@ -19,11 +19,18 @@ const dataUrlCache = new Map()
 
 /** guid -> `{ size, type }` of the blob behind its cached URL. Kept and dropped with it. */
 const blobInfoCache = new Map()
+const cachedBlobs = new Map()
+
+/** Image bytes for an existing library blob URL, without fetching blob: under the CSP. */
+export function getCachedImageBlob(url) {
+  return cachedBlobs.get(url) ?? null
+}
 
 function releaseDataUrl(guid) {
   const url = dataUrlCache.get(guid)
   if (url == null) return
   URL.revokeObjectURL(url)
+  cachedBlobs.delete(url)
   dataUrlCache.delete(guid)
   blobInfoCache.delete(guid)
 }
@@ -54,6 +61,7 @@ export async function getImageDataUrl(guid) {
     const blob = await getBlob(`/v1/image-library/${guid}/data`)
     const url = URL.createObjectURL(blob)
     dataUrlCache.set(guid, url)
+    cachedBlobs.set(url, blob)
     blobInfoCache.set(guid, { size: blob.size, type: blob.type })
     return url
   } catch {
