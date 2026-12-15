@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, toRef } from 'vue'
 import Button from 'primevue/button'
+import { readableTextOn } from '@/utils/colorUtils'
 import { getTypeDef } from '@/utils/dashboardElements'
 import { useInViewport } from '@/composables/useInViewport'
 import { provideWidgetActive } from '@/composables/useWidgetActive'
@@ -42,7 +43,10 @@ const headerStyle = computed(() => {
   const cfg = props.widget.config ?? {}
   const style = {}
   if (cfg.titleBackground) style.background = cfg.titleBackground
-  if (cfg.titleForeground) style.color = cfg.titleForeground
+  // Legacy keeps the default text color on a custom background, readable only on a light one;
+  // this console also has a dark theme.
+  const color = cfg.titleForeground || readableTextOn(cfg.titleBackground)
+  if (color) style.color = color
   return style
 })
 

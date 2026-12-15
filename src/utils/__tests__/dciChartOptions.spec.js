@@ -51,6 +51,30 @@ describe('buildLineChartOption', () => {
     ])
   })
 
+  it('spans the time axis over the whole window, not just the samples', () => {
+    const window = {
+      from: Date.parse('2026-08-30T12:02:00Z'),
+      to: Date.parse('2026-08-31T12:02:00Z'),
+    }
+    const option = buildLineChartOption(createChartModel(), [makeSeries()], theme, 0, window)
+
+    expect(option.xAxis).toMatchObject({ min: window.from, max: window.to })
+  })
+
+  it('breaks the line where samples are missing', () => {
+    const minutes = [0, 1, 2, 3, 30, 31]
+    const series = makeSeries({
+      values: minutes.map((m) => ({
+        timestamp: Date.parse('2026-08-31T12:00:00Z') + m * 60_000,
+        value: m,
+      })),
+    })
+    const [line] = realSeries(buildLineChartOption(createChartModel(), [series], theme))
+
+    expect(line.data).toHaveLength(7)
+    expect(line.data[4][1]).toBeNull()
+  })
+
   it('reads the aggregate average when the server bucketed the data', () => {
     const series = makeSeries({
       values: [{ timestamp: '2026-08-31T12:00:00Z', avg: 15, min: 5, max: 25 }],

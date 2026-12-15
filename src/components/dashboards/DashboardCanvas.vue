@@ -13,7 +13,7 @@ import {
   hasContentSizedRows,
 } from '@/utils/dashboardUtils'
 import { createWidget, updateWidgetConfig } from '@/utils/dashboardAdapters'
-import { getTypeDef } from '@/utils/dashboardElements'
+import { fitsContentOf, getTypeDef, preferredHeightOf } from '@/utils/dashboardElements'
 import { getAddableTypeGroups } from './widgetRegistry'
 import { provideEmbedGuard } from './widgets/embeddedDashboardContext'
 import { provideDashboardContext, useDashboardContext } from '@/composables/useDashboardContext'
@@ -37,6 +37,7 @@ const parentContext = useDashboardContext()
 provideDashboardContext({
   dashboardId: () => props.dashboard?.id ?? null,
   contextObjectId: () => props.contextObjectId ?? parentContext.contextObjectId.value,
+  contentSizedRows: () => props.dashboard?.scrollable === true && isStaticLayout.value,
 })
 
 const emit = defineEmits([
@@ -182,20 +183,26 @@ const isNarrowScreen = computed(
   () => !props.editMode && gridAreaWidth.value > 0 && gridAreaWidth.value < NARROW_BREAKPOINT,
 )
 
-const narrowWidgets = computed(() => {
-  const baseRowHeight = props.dashboard?.rowHeight ?? 80
-  return localWidgets.value
+// Legacy order: the narrow-screen height hint, then the height hint, then the preferred height.
+function narrowTrack(widget) {
+  const layout = widget.raw?.layout ?? {}
+  const hint = [layout.narrowScreenHeightHint, layout.heightHint].find((h) => Number(h) > 0)
+  if (hint) return `${Number(hint)}px`
+  if (isInlineWidget(widget)) return 'auto'
+  const preferred = preferredHeightOf(widget)
+  return fitsContentOf(widget) ? `minmax(${preferred}px, auto)` : `${preferred}px`
+}
+
+const narrowWidgets = computed(() =>
+  localWidgets.value
     .filter((w) => w.raw?.layout?.showInNarrowScreenMode !== false)
-    .map((w) => {
-      const heightHint = w.raw?.layout?.narrowScreenHeightHint
-      return {
-        widget: w,
-        order: w.raw?.layout?.narrowScreenOrder ?? 255,
-        height: heightHint > 0 ? heightHint : w.h * baseRowHeight,
-      }
-    })
-    .sort((a, b) => a.order - b.order)
-})
+    .map((w) => ({ widget: w, order: w.raw?.layout?.narrowScreenOrder ?? 255 }))
+    .sort((a, b) => a.order - b.order),
+)
+
+const narrowStackStyle = computed(() => ({
+  gridTemplateRows: narrowWidgets.value.map(({ widget }) => narrowTrack(widget)).join(' '),
+}))
 
 // View mode renders a plain CSS grid: grid-layout-plus has one uniform rowHeight and would
 // stretch non-grabbing elements such as a title label. Edit mode needs grid-layout-plus, so rows
@@ -207,7 +214,8 @@ const isInlineWidget = (widget) => getTypeDef(widget.type).inline === true
 const rowTracks = computed(() =>
   computeRowTracks(localWidgets.value, isInlineWidget, {
     scrollable: props.dashboard?.scrollable === true,
-    rowHeight: props.dashboard?.rowHeight ?? 80,
+    preferredHeight: preferredHeightOf,
+    fitsContent: fitsContentOf,
   }),
 )
 
@@ -387,13 +395,8 @@ watch(
     >
       <DashboardEmptyState v-if="!localWidgets.length" @add="addWidgetFromEmptyState" />
 
-      <div v-else-if="isNarrowScreen" class="narrow-stack">
-        <div
-          v-for="{ widget, height } in narrowWidgets"
-          :key="widget.id"
-          class="narrow-item"
-          :style="{ height: height + 'px' }"
-        >
+      <div v-else-if="isNarrowScreen" class="narrow-stack" :style="narrowStackStyle">
+        <div v-for="{ widget } in narrowWidgets" :key="widget.id" class="narrow-item">
           <DashboardWidget :widget="widget" :edit-mode="false" />
         </div>
       </div>
@@ -448,18 +451,20 @@ watch(
         </GridItem>
       </GridLayout>
     </div>
-  </div>
 
-  <WidgetPropertiesDialog
-    :visible="!!editingWidgetId"
-    :widget="editingWidget"
-    @update:visible="
-      (v) => {
-        if (!v) editingWidgetId = null
-      }
-    "
-    @save="handleWidgetConfigSave"
-  />
+    <!-- Inside the root: a second root node would drop the class an embedding widget sets. -->
+    <WidgetPropertiesDialog
+      v-if="!embedded"
+      :visible="!!editingWidgetId"
+      :widget="editingWidget"
+      @update:visible="
+        (v) => {
+          if (!v) editingWidgetId = null
+        }
+      "
+      @save="handleWidgetConfigSave"
+    />
+  </div>
 </template>
 
 <style scoped>
@@ -668,13 +673,15 @@ watch(
 }
 
 .narrow-stack {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
 }
 
 .narrow-item {
-  flex-shrink: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 :deep(.vgl-item--placeholder) {

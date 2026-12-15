@@ -321,6 +321,92 @@ describe('serializeDashboard', () => {
     expect(written).toMatchObject(template)
   })
 
+  it('writes an uncolored chart entry as UNSET, which legacy parses', () => {
+    const obj = makeObj({
+      elements: [
+        {
+          guid: 'uc',
+          type: 1,
+          data: { dciList: [{ nodeId: 7, dciId: 70, color: 'UNSET' }] },
+          layout: { horizontalSpan: 1, verticalSpan: 1 },
+        },
+      ],
+    })
+    const adapted = adaptApiDashboard(obj)
+    expect(adapted.widgets[0].config.dciList[0].color).toBeNull()
+
+    const [written] = serializeDashboard(adapted).elements[0].data.dciList
+    expect(written.color).toBe('UNSET')
+  })
+
+  it('writes title colors as legacy CSS definitions, not BGR ints', () => {
+    const obj = makeObj({
+      elements: [
+        {
+          guid: 'tc',
+          type: 1,
+          data: { title: 'CPU', titleBackground: '#e5aa7a', titleForeground: 'White' },
+          layout: { horizontalSpan: 1, verticalSpan: 1 },
+        },
+      ],
+    })
+    const adapted = adaptApiDashboard(obj)
+    expect(adapted.widgets[0].config).toMatchObject({
+      titleBackground: '#e5aa7a',
+      titleForeground: 'white',
+    })
+
+    const { data } = serializeDashboard(adapted).elements[0]
+    expect(data).toMatchObject({ titleBackground: '#e5aa7a', titleForeground: 'white' })
+  })
+
+  it('reads and writes label colors in the title fields, as legacy LabelConfig', () => {
+    const obj = makeObj({
+      elements: [
+        {
+          guid: 'lb',
+          type: 0,
+          data: {
+            title: 'Performance',
+            titleBackground: '#1f4e79',
+            titleForeground: '#ffffff',
+            titleFontSize: 2,
+          },
+          layout: { horizontalSpan: 1, verticalSpan: 1 },
+        },
+        {
+          guid: 'old',
+          type: 0,
+          data: { title: 'Old', foreground: '0x0000ff', background: '0xffffff' },
+          layout: { horizontalSpan: 1, verticalSpan: 1 },
+        },
+      ],
+    })
+    const adapted = adaptApiDashboard(obj)
+    expect(adapted.widgets[0].config).toMatchObject({
+      text: 'Performance',
+      background: '#1f4e79',
+      foreground: '#ffffff',
+      fontSize: 'lg',
+    })
+    // Pre-migration BGR form: 0x0000ff is red.
+    expect(adapted.widgets[1].config).toMatchObject({
+      foreground: '#ff0000',
+      background: '#ffffff',
+    })
+
+    const [label, old] = serializeDashboard(adapted).elements.map((e) => e.data)
+    expect(label).toMatchObject({
+      titleBackground: '#1f4e79',
+      titleForeground: '#ffffff',
+      titleFontSize: 2,
+    })
+    expect(old).toMatchObject({ titleForeground: '#ff0000', titleBackground: '#ffffff' })
+    // Legacy would copy a leftover 0x value over the title colors.
+    expect(old.foreground).toBeUndefined()
+    expect(old.background).toBeUndefined()
+  })
+
   it('reads and writes the table cell of a chart entry', () => {
     const cell = { nodeId: 7, dciId: 71, type: 2, column: 'FREE', instance: 'C:' }
     const obj = makeObj({

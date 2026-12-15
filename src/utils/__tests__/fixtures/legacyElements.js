@@ -22,7 +22,7 @@ const legacyDci = (nodeId, dciId, description) => ({
   dciDescription: description,
   dciTag: '',
   type: 1,
-  color: 'auto',
+  color: 'UNSET', // ChartDciConfig.UNSET_COLOR
   name: '',
   lineWidth: 2,
   lineChartType: -1,

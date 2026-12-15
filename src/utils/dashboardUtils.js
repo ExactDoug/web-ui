@@ -75,16 +75,19 @@ function layoutNum(value, fallback) {
  * @param {(widget: object) => boolean} isInline - true for widgets drawn without card chrome
  * @param {object} [options]
  * @param {boolean} [options.scrollable] - scrollable boards ignore grab and stack fixed rows
- * @param {number} [options.rowHeight] - fixed row height used by scrollable boards
+ * @param {(widget: object) => number} [options.preferredHeight] - px an element asks for on a
+ *   scrollable board when it has no heightHint
+ * @param {(widget: object) => boolean} [options.fitsContent] - true when its content may need
+ *   more than that, so the row grows with it
  * @returns {string[]} one CSS track per row, top to bottom
  */
-export function computeRowTracks(widgets, isInline, { scrollable = false, rowHeight = 80 } = {}) {
+export function computeRowTracks(
+  widgets,
+  isInline,
+  { scrollable = false, preferredHeight = () => 300, fitsContent = () => false } = {},
+) {
   const rowCount = (widgets ?? []).reduce((max, w) => Math.max(max, w.y + w.h), 0)
   if (rowCount <= 0) return []
-
-  const floors = Array.from({ length: rowCount }, () => 0)
-  const hints = Array.from({ length: rowCount }, () => 0)
-  const fill = Array.from({ length: rowCount }, () => FILL_UNTOUCHED)
 
   const rowsOf = (w) => {
     const rows = []
@@ -95,9 +98,35 @@ export function computeRowTracks(widgets, isInline, { scrollable = false, rowHei
     return rows
   }
 
+  if (scrollable) {
+    // Nothing fills: each row is as tall as the tallest of its heightHints and preferred heights.
+    const sizes = Array.from({ length: rowCount }, () => 0)
+    const grows = Array.from({ length: rowCount }, () => false)
+    for (const w of widgets) {
+      const hint = layoutNum(w.raw?.layout?.heightHint, -1)
+      const inline = isInline(w)
+      // A label without a hint is as tall as its text.
+      if (hint <= 0 && inline) continue
+      const height = hint > 0 ? hint : preferredHeight(w)
+      const perRow = Math.floor((height - (w.h - 1) * ROW_GAP) / w.h)
+      for (const r of rowsOf(w)) {
+        sizes[r] = Math.max(sizes[r], perRow, inline ? 0 : MIN_CARD_ROW)
+        if (hint <= 0 && fitsContent(w)) grows[r] = true
+      }
+    }
+    return sizes.map((size, r) => {
+      if (!size) return 'auto'
+      return grows[r] ? `minmax(${size}px, auto)` : `${size}px`
+    })
+  }
+
+  const floors = Array.from({ length: rowCount }, () => 0)
+  const hints = Array.from({ length: rowCount }, () => 0)
+  const fill = Array.from({ length: rowCount }, () => FILL_UNTOUCHED)
+
   const entries = (widgets ?? []).map((w) => {
     const layout = w.raw?.layout ?? {}
-    const grab = !scrollable && layoutBool(layout.grabVerticalSpace, true)
+    const grab = layoutBool(layout.grabVerticalSpace, true)
     const hint = layoutNum(layout.heightHint, -1)
     return {
       widget: w,
@@ -136,7 +165,6 @@ export function computeRowTracks(widgets, isInline, { scrollable = false, rowHei
   }
 
   return fill.map((state, r) => {
-    if (scrollable) return `${Math.max(hints[r] || rowHeight, floors[r])}px`
     if (state === FILL_GROWS) return `minmax(${floors[r]}px, 1fr)`
     const min = Math.max(hints[r], floors[r])
     return min > 0 ? `minmax(${min}px, auto)` : 'auto'
@@ -152,4 +180,20 @@ export function computeRowTracks(widgets, isInline, { scrollable = false, rowHei
  */
 export function hasContentSizedRows(tracks) {
   return (tracks ?? []).some((track) => !track.endsWith('1fr)'))
+}
+
+/** px; one line of label text, for a content-sized row */
+const AUTO_ROW_ESTIMATE = 32
+
+/**
+ * Height of a board laid out on scrollable tracks, for an element that embeds it: legacy sizes
+ * an embedded dashboard to its own preferred height.
+ *
+ * @param {string[]} tracks - output of computeRowTracks() for a scrollable board
+ * @returns {number} px, the gaps between rows included
+ */
+export function tracksHeight(tracks) {
+  if (!tracks?.length) return 0
+  const rows = tracks.map((track) => Number(/(\d+)px/.exec(track)?.[1] ?? AUTO_ROW_ESTIMATE))
+  return rows.reduce((sum, height) => sum + height, 0) + (rows.length - 1) * ROW_GAP
 }

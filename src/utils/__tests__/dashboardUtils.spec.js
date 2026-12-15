@@ -7,6 +7,7 @@ import {
   collectDescendantGroups,
   computeRowTracks,
   hasContentSizedRows,
+  tracksHeight,
 } from '@/utils/dashboardUtils'
 
 describe('widgetsToLayout', () => {
@@ -229,10 +230,54 @@ describe('computeRowTracks', () => {
     const tracks = computeRowTracks(
       [w({ y: 0, grab: false, heightHint: 40, inline: true, type: 'label' }), w({ y: 1 })],
       isInline,
-      { scrollable: true, rowHeight: 90 },
+      { scrollable: true },
     )
-    // The hint wins for the label; the chart falls back to the board's row height.
-    expect(tracks).toEqual(['40px', '90px'])
+    // The hint wins for the label; the chart takes legacy's preferred 300 px.
+    expect(tracks).toEqual(['40px', '300px'])
+  })
+
+  describe('on a scrollable board', () => {
+    const options = {
+      scrollable: true,
+      preferredHeight: (widget) => (widget.type === 'network-map' ? 600 : 300),
+      fitsContent: (widget) => widget.type === 'embedded-dashboard',
+    }
+
+    it("gives a row its tallest element's preferred height", () => {
+      const tracks = computeRowTracks(
+        [w({ y: 0 }), { ...w({ y: 0, type: 'network-map' }), x: 1 }],
+        isInline,
+        options,
+      )
+      expect(tracks).toEqual(['600px'])
+    })
+
+    it('spreads a spanning element over its rows, net of the gaps', () => {
+      expect(computeRowTracks([w({ y: 0, h: 2 })], isInline, options)).toEqual(['146px', '146px'])
+    })
+
+    it('sizes a label row by its text, and lets an embedded dashboard grow', () => {
+      const tracks = computeRowTracks(
+        [
+          w({ y: 0, grab: false, inline: true, type: 'label' }),
+          w({ y: 1, type: 'embedded-dashboard' }),
+          w({ y: 2, type: 'embedded-dashboard', heightHint: 250 }),
+        ],
+        isInline,
+        options,
+      )
+      expect(tracks).toEqual(['auto', 'minmax(300px, auto)', '250px'])
+    })
+  })
+})
+
+describe('tracksHeight', () => {
+  it('adds the rows and the gaps between them, a text row as one line', () => {
+    expect(tracksHeight(['300px', 'minmax(600px, auto)', 'auto'])).toBe(300 + 600 + 32 + 2 * 8)
+  })
+
+  it('is 0 for an empty board', () => {
+    expect(tracksHeight([])).toBe(0)
   })
 })
 

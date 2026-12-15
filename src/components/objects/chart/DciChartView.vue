@@ -16,7 +16,7 @@ import DciComparisonChart from '@/components/objects/chart/DciComparisonChart.vu
 import { useDciChartSeries } from '@/queries/useObjectQueries'
 import { useChartTheme } from '@/utils/chartTheme'
 import { buildSeriesPoints } from '@/utils/dciChartOptions'
-import { parseFromQuery, serializeToQuery } from '@/utils/dciChartModel'
+import { parseFromQuery, resolveTimeRange, serializeToQuery } from '@/utils/dciChartModel'
 import { safeFilename, downloadCsv, toCsv } from '@/utils/csvExport'
 import { objectTarget } from '@/utils/routeTargets'
 import { notify } from '@/utils/notify'
@@ -74,10 +74,18 @@ const series = computed(() =>
       values,
       unitName: data?.unitName ?? '',
       aggregated: data?.aggregated ?? false,
+      bucketSize: data?.bucketSize ?? 0,
       color: dci.color,
     }
   }),
 )
+
+// A preset window ends when the data arrived, as the queries resolve "now" when they run.
+const timeWindow = computed(() => {
+  const fetchedAt = Math.max(0, ...queries.value.map((q) => q.dataUpdatedAt || 0)) || Date.now()
+  const { timeFrom, timeTo } = resolveTimeRange(model.value, Math.floor(fetchedAt / 1000))
+  return { from: timeFrom * 1000, to: timeTo * 1000 }
+})
 
 const seriesPoints = computed(() => buildSeriesPoints(series.value, theme))
 
@@ -298,6 +306,7 @@ watch(objectId, (id, previous) => {
             ref="canvasRef"
             :model="model"
             :series="series"
+            :time-window="timeWindow"
             @update:markers="setMarkers"
           />
           <ChartStatsLegend v-if="showStatsLegend" :series="seriesPoints" :place="legendPlace" />

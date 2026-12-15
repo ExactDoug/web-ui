@@ -4,7 +4,12 @@
  * Components bind in widgetRegistry.js, keeping this module free of component imports.
  */
 
-import { parseConfigColor, toApiColor } from '@/utils/colorUtils'
+import {
+  parseColorDefinition,
+  parseConfigColor,
+  toApiColor,
+  toColorDefinition,
+} from '@/utils/colorUtils'
 import { isTemplateDci } from '@/utils/templateDci'
 
 function coerceBool(value, fallback) {
@@ -26,17 +31,25 @@ const LEGEND_POSITION_INTS = { left: 1, right: 2, top: 4, bottom: 8 }
 function baseFromApi(data) {
   return {
     title: data.title ?? '',
-    titleForeground: parseConfigColor(data.titleForeground),
-    titleBackground: parseConfigColor(data.titleBackground),
+    titleForeground: parseColorDefinition(data.titleForeground),
+    titleBackground: parseColorDefinition(data.titleBackground),
   }
 }
 
 function baseToApi(config) {
   return {
     title: config.title ?? '',
-    titleForeground: toApiColor(config.titleForeground),
-    titleBackground: toApiColor(config.titleBackground),
+    titleForeground: toColorDefinition(config.titleForeground),
+    titleBackground: toColorDefinition(config.titleBackground),
   }
+}
+
+/** Legacy titleFontSize is points added to the bold banner font; this console has four steps. */
+function labelSizeStep(titleFontSize) {
+  const points = coerceNum(titleFontSize, 0)
+  if (points <= -2) return 'sm'
+  if (points < 2) return 'md'
+  return points < 4 ? 'lg' : 'xl'
 }
 
 /**
@@ -78,7 +91,8 @@ function dciListToApi(list, originalList) {
     nodeId: d.nodeId,
     dciId: d.dciId,
     name: d.name ?? '',
-    color: d.color ? toApiColor(d.color) : 'auto',
+    // ChartDciConfig.UNSET_COLOR: legacy parses any other non-"0x" value as a decimal int.
+    color: (d.color && toApiColor(d.color)) || 'UNSET',
     lineChartType: d.lineChartType ?? -1,
     invertValues: d.invertValues === true,
     useRawValues: d.useRawValues === true,
@@ -157,6 +171,9 @@ function arrayToBitmask(arr, bitCount) {
   return arr.reduce((acc, i) => acc | (1 << i), 0)
 }
 
+/** Legacy ElementWidget.getPreferredHeight. */
+const DEFAULT_PREFERRED_HEIGHT = 300
+
 /** Legacy GaugeConfig fields. */
 const GAUGE_DEFAULT_DATA = {
   gaugeType: 0,
@@ -180,6 +197,20 @@ function gaugeFromApi(data) {
   }
 }
 
+/** Legacy GaugeElement.getPreferredHeight; a vertical gauge stacks one per DCI. */
+function gaugePreferredHeight(widget) {
+  const data = widget.raw?.data ?? {}
+  const count = coerceBool(data.vertical, false) ? Math.max(1, data.dciList?.length ?? 1) : 1
+  const type = widget.config?.gaugeType
+  if (type === 1) return 40 * count
+  if (type === 2) {
+    // A 24 pt (or fontSize) bold line plus 10 px, and a legend line.
+    const line = Math.round(((coerceNum(data.fontSize, 0) || 24) * 4) / 3) + 10
+    return (line + (coerceBool(data.showLegend, true) ? 16 : 0)) * count
+  }
+  return DEFAULT_PREFERRED_HEIGHT
+}
+
 function gaugeToApi(config) {
   return {
     gaugeType: config.gaugeType ?? 0,
@@ -199,6 +230,8 @@ function gaugeToApi(config) {
  *   toApi(config, original) — fields merged over the original data
  *   backendReady — false when the WebAPI endpoint does not exist yet
  *   inline — no card chrome
+ *   preferredHeight — px, or (widget) => px; legacy getPreferredHeight, default 300
+ *   fitsContent — content may need more than preferredHeight (rows grow on scrollable boards)
  */
 export const ELEMENT_TYPES = {
   0: {
@@ -212,18 +245,21 @@ export const ELEMENT_TYPES = {
     defaultData: { title: 'Label' },
     inline: true,
     backendReady: true,
+    // Legacy LabelConfig keeps text and colors in the title fields; `foreground`/`background`
+    // are its pre-migration BGR form, which it copies over the title colors when present.
     fromApi: (data) => ({
-      // Legacy labels keep their text in `title`.
       text: data.title ?? data.text ?? '',
-      foreground: parseConfigColor(data.foreground),
-      background: parseConfigColor(data.background),
+      foreground: parseColorDefinition(data.titleForeground) ?? parseConfigColor(data.foreground),
+      background: parseColorDefinition(data.titleBackground) ?? parseConfigColor(data.background),
       align: data.align ?? 'center',
-      fontSize: data.fontSize ?? 'md',
+      fontSize: data.fontSize ?? labelSizeStep(data.titleFontSize),
     }),
     toApi: (config) => ({
       title: config.text ?? '',
-      foreground: toApiColor(config.foreground),
-      background: toApiColor(config.background),
+      titleForeground: toColorDefinition(config.foreground),
+      titleBackground: toColorDefinition(config.background),
+      foreground: undefined,
+      background: undefined,
       align: config.align ?? 'center',
       fontSize: config.fontSize ?? 'md',
     }),
@@ -357,13 +393,14 @@ export const ELEMENT_TYPES = {
 
   6: {
     key: 'status-indicator',
+    fitsContent: true,
     label: 'Status Indicator',
     icon: 'pi pi-circle-fill',
     color: '#eab308',
     variant: 'dot',
     group: 'Status',
     defaultSize: { w: 3, h: 2 },
-    defaultData: { title: '', elements: [], numColumns: 1 },
+    defaultData: { title: '', elements: [], numColumns: 1, labelType: 2 },
     backendReady: true,
     fromApi: (data) => {
       let elements = Array.isArray(data.elements)
@@ -392,7 +429,8 @@ export const ELEMENT_TYPES = {
         elements,
         numColumns: coerceNum(data.numColumns, 1),
         shape: coerceNum(data.shape, 0), // 0 circle, 1 rectangle, 2 rounded rectangle
-        labelType: coerceNum(data.labelType, 2), // 0 none, 1 inside, 2 outside
+        // 0 none (legacy default), 1 inside, 2 outside
+        labelType: coerceNum(data.labelType, 0),
         fullColorRange: coerceBool(data.fullColorRange, false),
       }
     },
@@ -408,13 +446,14 @@ export const ELEMENT_TYPES = {
       })),
       numColumns: config.numColumns ?? 1,
       shape: config.shape ?? 0,
-      labelType: config.labelType ?? 2,
+      labelType: config.labelType ?? 0,
       fullColorRange: config.fullColorRange === true,
     }),
   },
 
   7: {
     key: 'embedded-dashboard',
+    fitsContent: true,
     label: 'Embedded Dashboard',
     icon: 'pi pi-objects-column',
     color: '#3b82f6',
@@ -439,6 +478,7 @@ export const ELEMENT_TYPES = {
 
   8: {
     key: 'network-map',
+    preferredHeight: 600,
     label: 'Network Map',
     icon: 'pi pi-map',
     color: '#3b82f6',
@@ -465,6 +505,7 @@ export const ELEMENT_TYPES = {
 
   10: {
     key: 'geo-map',
+    preferredHeight: 600,
     label: 'Geo Map',
     icon: 'pi pi-map-marker',
     color: '#3b82f6',
@@ -550,6 +591,7 @@ export const ELEMENT_TYPES = {
 
   13: {
     key: 'gauge-chart',
+    preferredHeight: gaugePreferredHeight,
     label: 'Gauge',
     icon: 'pi pi-gauge',
     color: '#22c55e',
@@ -652,8 +694,9 @@ export const ELEMENT_TYPES = {
       bottomMargin: config.bottomMargin ?? 0,
       leftMargin: config.leftMargin ?? 0,
       rightMargin: config.rightMargin ?? 0,
-      foreground: toApiColor(config.foreground),
-      background: toApiColor(config.background),
+      // Legacy SeparatorConfig defaults these and dereferences them unchecked, so never null.
+      foreground: toApiColor(config.foreground) ?? undefined,
+      background: toApiColor(config.background) ?? undefined,
     }),
   },
 
@@ -985,6 +1028,7 @@ export const ELEMENT_TYPES = {
 
   33: {
     key: 'scripted-gauge',
+    preferredHeight: gaugePreferredHeight,
     label: 'Scripted Gauge',
     icon: 'pi pi-gauge',
     color: '#14b8a6',
@@ -1166,6 +1210,22 @@ export const ELEMENT_TYPE_BY_KEY = Object.fromEntries(
 
 export function getTypeDef(key) {
   return ELEMENT_TYPE_BY_KEY[key] ?? UNKNOWN_TYPE_DEF
+}
+
+/**
+ * Height an element asks for where it does not fill (a scrollable board), as legacy.
+ * @param {object} widget - internal widget shape
+ * @returns {number} px
+ */
+export function preferredHeightOf(widget) {
+  const { preferredHeight } = getTypeDef(widget.type)
+  if (typeof preferredHeight === 'function') return preferredHeight(widget)
+  return preferredHeight ?? DEFAULT_PREFERRED_HEIGHT
+}
+
+/** @param {object} widget - internal widget shape */
+export function fitsContentOf(widget) {
+  return getTypeDef(widget.type).fitsContent === true
 }
 
 export function getTypeDefByApi(apiType) {

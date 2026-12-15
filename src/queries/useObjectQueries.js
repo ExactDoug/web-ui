@@ -460,26 +460,31 @@ export function useDciTableValue(objectId, dciId, options = {}) {
  * @param {object} [options]
  * @param {number} [options.timeRangeSeconds] - the last 24h when omitted
  * @param {number|null} [options.endAt] - Unix seconds; null means "now"
+ * @param {boolean} [options.bucketed] - points spread over the whole window (a numeric DCI comes
+ *   back as avg/min/max buckets) instead of the newest 500 samples
  */
-export function dciHistoryQuery(objectId, dciId, { timeRangeSeconds, endAt } = {}) {
+export function dciHistoryQuery(objectId, dciId, { timeRangeSeconds, endAt, bucketed } = {}) {
   const rangeSeconds = timeRangeSeconds || 24 * 60 * 60
   const end = endAt ?? null
   return {
-    queryKey: [...objectKeys.dciHistory(objectId, dciId, rangeSeconds), end],
+    queryKey: [...objectKeys.dciHistory(objectId, dciId, rangeSeconds), end, bucketed === true],
     queryFn: () => {
       const timeTo = end ?? Math.floor(Date.now() / 1000)
-      return objectsApi.getDciHistory(objectId, dciId, {
-        timeFrom: timeTo - rangeSeconds,
-        timeTo,
-        maxRows: 500,
-      })
+      const timeFrom = timeTo - rangeSeconds
+      return objectsApi.getDciHistory(
+        objectId,
+        dciId,
+        bucketed
+          ? buildHistoryParams({ time: { preset: 'custom', from: timeFrom, to: timeTo } })
+          : { timeFrom, timeTo, maxRows: 500 },
+      )
     },
     ...MODERATE_TIER,
   }
 }
 
 /**
- * Up to 500 points.
+ * Up to 500 points, unless `bucketed`.
  * @param {import('vue').MaybeRefOrGetter} objectId
  * @param {import('vue').MaybeRefOrGetter} dciId
  * @param {object} [options]
@@ -487,6 +492,7 @@ export function dciHistoryQuery(objectId, dciId, { timeRangeSeconds, endAt } = {
  * @param {import('vue').MaybeRefOrGetter<number>} [options.timeRangeSeconds]
  * @param {import('vue').MaybeRefOrGetter<number|null>} [options.endAt] - Unix seconds; null
  *   means "now"
+ * @param {boolean} [options.bucketed] - as for `dciHistoryQuery`
  * @param {number} [options.refetchInterval] - ms
  */
 export function useDciHistory(objectId, dciId, options = {}) {
@@ -494,6 +500,7 @@ export function useDciHistory(objectId, dciId, options = {}) {
     dciHistoryQuery(toValue(objectId), toValue(dciId), {
       timeRangeSeconds: toValue(options.timeRangeSeconds),
       endAt: toValue(options.endAt),
+      bucketed: options.bucketed,
     }),
   )
   return useQuery({

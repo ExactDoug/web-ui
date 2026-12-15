@@ -15,6 +15,7 @@ import ChartStatsLegend from '@/components/common/ChartStatsLegend.vue'
 import { escapeHtml } from '@/utils/sanitize'
 import { useDciHistory } from '@/queries/useObjectQueries'
 import { useChartTheme, formatWithMultiplier, timeAxisSplitNumber } from '@/utils/chartTheme'
+import { withGapBreaks } from '@/utils/chartGaps'
 import { resolveLegendLayout, isSidePlacement } from '@/utils/chartLegendLayout'
 import { useElementSize } from '@/composables/useElementSize'
 import { useWidgetDrillDown } from '@/composables/useWidgetDrillDown'
@@ -37,7 +38,13 @@ const props = defineProps({
 
 const cfg = computed(() => props.widget.config ?? {})
 // Template entries expanded for the dashboard's context object; concrete ones pass through.
-const { dciList, isResolving, resolveError } = useRuntimeDciList(cfg)
+const { dciList: runtimeDciList, isResolving, resolveError } = useRuntimeDciList(cfg)
+
+// A table entry (ChartDciConfig type 2) plots one cell's history, which the WebAPI history
+// endpoint refuses ("only for single-value DCIs"), so such series are left out.
+const TABLE_ENTRY = 2
+const dciList = computed(() => runtimeDciList.value.filter((d) => d.type !== TABLE_ENTRY))
+const tableEntryCount = computed(() => runtimeDciList.value.length - dciList.value.length)
 
 const theme = useChartTheme()
 const { hasDrillDown, drillDownBindings } = useWidgetDrillDown(cfg)
@@ -63,9 +70,34 @@ const queries = Array.from({ length: MAX_DCIS }, (_, i) => {
       () => active.value && i < dciList.value.length && !!nodeId.value && !!dciId.value,
     ),
     timeRangeSeconds,
+    bucketed: true,
     refetchInterval: (props.widget.config?.refreshRate ?? 30) * 1000,
   })
 })
+
+// Oldest first: the server sends newest first, and the legend's "Curr" is the last point. A
+// bucketed row carries avg/min/max instead of value.
+const seriesPoints = computed(() =>
+  dciList.value.slice(0, MAX_DCIS).map((dci, i) => {
+    const invert = dci.invertValues === true
+    return (queries[i]?.data?.value?.values ?? [])
+      .map((v) => {
+        const n = Number(v.value ?? v.avg)
+        return [new Date(v.timestamp).getTime(), invert ? -n : n]
+      })
+      .sort((a, b) => a[0] - b[0])
+  }),
+)
+
+// The window the queries asked for ends when their data arrived, so the axis spans the whole
+// configured range even when the DCI has samples for only part of it.
+const windowEnd = computed(
+  () =>
+    Math.max(
+      0,
+      ...queries.map((q, i) => (i < dciList.value.length ? q.dataUpdatedAt.value || 0 : 0)),
+    ) || Date.now(),
+)
 
 const isLoading = computed(
   () => isResolving.value || queries.some((q, i) => i < dciList.value.length && q.isLoading.value),
@@ -131,19 +163,12 @@ const statsLegendOnSide = computed(
 
 /** The same points the plot draws, per-series units. */
 const statsSeries = computed(() =>
-  dciList.value.slice(0, MAX_DCIS).map((dci, i) => {
-    const invert = dci.invertValues === true
-    const values = queries[i]?.data?.value?.values ?? []
-    return {
-      name: dci.name || `DCI ${dci.dciId}`,
-      color: dci.color ?? theme.seriesColor(i),
-      unit: queries[i]?.data?.value?.unitName ?? '',
-      points: values.map((v) => [
-        new Date(v.timestamp).getTime(),
-        invert ? -Number(v.value) : Number(v.value),
-      ]),
-    }
-  }),
+  dciList.value.slice(0, MAX_DCIS).map((dci, i) => ({
+    name: dci.name || `DCI ${dci.dciId}`,
+    color: dci.color ?? theme.seriesColor(i),
+    unit: queries[i]?.data?.value?.unitName ?? '',
+    points: seriesPoints.value[i],
+  })),
 )
 
 const chartOption = computed(() => {
@@ -155,24 +180,21 @@ const chartOption = computed(() => {
   const axis = theme.axisStyle.value
 
   const seriesList = dciList.value.slice(0, MAX_DCIS).map((dci, i) => {
-    const values = queries[i]?.data?.value?.values ?? []
-    const invert = dci.invertValues === true
+    const points = seriesPoints.value[i]
     const asArea = globalArea || dci.lineChartType === 1
     return {
       name: dci.name || `DCI ${dci.dciId}`,
       type: 'line',
-      showSymbol: values.length < 50,
+      showSymbol: points.length < 50,
       smooth: false,
       lineStyle: { width: 2 },
       color: dci.color ?? theme.seriesColor(i),
       ...(stacked ? { stack: 'total' } : {}),
       ...(asArea || stacked ? { areaStyle: { opacity: 0.25 } } : {}),
-      data: values.map((v) => [
-        new Date(v.timestamp).getTime(),
-        invert ? -Number(v.value) : Number(v.value),
-      ]),
+      data: withGapBreaks(points, queries[i]?.data?.value?.bucketSize),
     }
   })
+  const windowMs = timeRangeSeconds.value * 1000
 
   const formatValue = (v) => (useMultipliers ? formatWithMultiplier(v) : String(v))
   const gridLeft = 8
@@ -196,10 +218,12 @@ const chartOption = computed(() => {
         if (!params?.length) return ''
         const date = formatDateTime(params[0].value[0])
         // p.marker is ECharts' own colour-swatch HTML; everything else is server data.
-        const lines = params.map(
-          (p) =>
-            `${p.marker}${escapeHtml(p.seriesName)}: ${escapeHtml(formatValue(p.value[1]))}${u ? ' ' + escapeHtml(u) : ''}`,
-        )
+        const lines = params
+          .filter((p) => p.value[1] != null)
+          .map(
+            (p) =>
+              `${p.marker}${escapeHtml(p.seriesName)}: ${escapeHtml(formatValue(p.value[1]))}${u ? ' ' + escapeHtml(u) : ''}`,
+          )
         return [date, ...lines].join('<br/>')
       },
     },
@@ -236,6 +260,8 @@ const chartOption = computed(() => {
     },
     xAxis: {
       type: 'time',
+      min: windowEnd.value - windowMs,
+      max: windowEnd.value,
       // `hideOverlap` in the shared axis style is only the safety net.
       splitNumber: timeAxisSplitNumber(plotWidth.value),
       ...axis,
@@ -280,6 +306,11 @@ const chartOption = computed(() => {
     <div v-else-if="hasError" class="chart-state chart-state--error">
       <QueryErrorState :error="firstError" message="Failed to load DCI data" @retry="retryFailed" />
     </div>
+    <div v-else-if="dciList.length === 0 && tableEntryCount" class="chart-state">
+      <i class="pi pi-table" />
+      <span>History of a table DCI column</span>
+      <small>Waiting for server support</small>
+    </div>
     <div v-else-if="dciList.length === 0" class="chart-state">
       <i class="pi pi-chart-line" />
       <span>No DCIs configured</span>
@@ -298,6 +329,10 @@ const chartOption = computed(() => {
         </div>
       </div>
       <ChartStatsLegend v-if="showStatsLegend" :series="statsSeries" :place="legendPlace" />
+      <small v-if="tableEntryCount" class="chart-note">
+        Not shown: {{ tableEntryCount }} table DCI
+        {{ tableEntryCount === 1 ? 'column' : 'columns' }} (waiting for server support)
+      </small>
     </template>
   </div>
 </template>
@@ -353,6 +388,17 @@ const chartOption = computed(() => {
 .chart-state i {
   font-size: 1.5rem;
   opacity: 0.5;
+}
+
+.chart-state small,
+.chart-note {
+  font-size: 0.75rem;
+  color: var(--p-text-muted-color);
+}
+
+.chart-note {
+  flex-shrink: 0;
+  padding: 0.125rem 0.5rem;
 }
 
 .chart-state--error {

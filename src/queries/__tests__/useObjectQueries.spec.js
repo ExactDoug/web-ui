@@ -121,7 +121,9 @@ describe('useChassisLayout unit system', () => {
 
 describe('useUpdateObjectProperties', () => {
   function invalidated(spy, key) {
-    return spy.mock.calls.some(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(key))
+    return spy.mock.calls.some(
+      ([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(key),
+    )
   }
 
   function sourceSnapshotInvalidated(spy) {
@@ -281,6 +283,33 @@ describe('useDciHistory window', () => {
       timeTo: 1_000_000,
       maxRows: 500,
     })
+  })
+
+  it('asks for buckets over the whole window when bucketed', async () => {
+    objectsApi.getDciHistory.mockResolvedValue({ values: [] })
+
+    withComposable(() =>
+      useDciHistory(7, 9, { endAt: 1_000_000, timeRangeSeconds: 30 * 86400, bucketed: true }),
+    )
+    await settle()
+
+    expect(objectsApi.getDciHistory).toHaveBeenCalledWith(7, 9, {
+      timeFrom: 1_000_000 - 30 * 86400,
+      timeTo: 1_000_000,
+      maxRows: 10000,
+      maxDataPoints: 1000,
+      tier: 'auto',
+    })
+  })
+
+  it('caches a bucketed window apart from a sampled one', async () => {
+    objectsApi.getDciHistory.mockResolvedValue({ values: [] })
+
+    withComposable(() => useDciHistory(7, 9, { endAt: 1_000_000 }))
+    withComposable(() => useDciHistory(7, 9, { endAt: 1_000_000, bucketed: true }))
+    await settle()
+
+    expect(objectsApi.getDciHistory).toHaveBeenCalledTimes(2)
   })
 
   it('caches an anchored window apart from the window ending now', async () => {
