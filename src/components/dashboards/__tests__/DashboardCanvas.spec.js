@@ -180,3 +180,53 @@ describe('DashboardCanvas widget config changes', () => {
     expect(saved[0].config.displayMode).toBe('flat')
   })
 })
+
+describe('DashboardCanvas edit mode on the view grid', () => {
+  const label = (id, y) => ({ id, type: 'label', x: 0, y, w: 12, h: 1, config: {}, raw: {} })
+  const card = (id, y) => ({ id, type: 'status-map', x: 0, y, w: 12, h: 2, config: {}, raw: {} })
+  const board = (...widgets) => ({ ...DASHBOARD, widgets })
+
+  function savedPositions(wrapper) {
+    const [saved] = wrapper.emitted('save').at(-1)
+    return Object.fromEntries(saved.map((w) => [w.id, w.y]))
+  }
+
+  it('sizes rows as in view mode, so it has no notice about rows evening out', () => {
+    const title = { ...label('w1', 0), raw: { layout: { grabVerticalSpace: false } } }
+    const wrapper = mountCanvas({ dashboard: board(title, card('w2', 1)) })
+    expect(wrapper.find('.static-grid').exists()).toBe(true)
+    expect(wrapper.find('.static-grid').attributes('style')).toContain('auto')
+    expect(wrapper.find('.reflow-notice').exists()).toBe(false)
+  })
+
+  it('keeps the widgets mounted when editing starts', async () => {
+    const wrapper = mountCanvas({ dashboard: board(label('w1', 0)), editMode: false })
+    const before = wrapper.findComponent({ name: 'DashboardWidgetStub' }).vm
+    await wrapper.setProps({ editMode: true })
+
+    const after = wrapper.findComponent({ name: 'DashboardWidgetStub' })
+    expect(after.vm).toBe(before)
+    expect(after.vm.$attrs['edit-mode']).toBe(true)
+  })
+
+  it('closes the gaps of the board when editing starts', async () => {
+    const wrapper = mountCanvas({
+      dashboard: board(label('w1', 0), label('w2', 3)),
+      editMode: false,
+    })
+    await wrapper.setProps({ editMode: true })
+    await buttonLabelled(wrapper, 'Save').trigger('click')
+
+    expect(savedPositions(wrapper)).toEqual({ w1: 0, w2: 1 })
+  })
+
+  it('closes the gap a removed widget leaves', async () => {
+    const wrapper = mountCanvas({
+      dashboard: board(label('w1', 0), label('w2', 1), label('w3', 2)),
+    })
+    wrapper.findAllComponents({ name: 'DashboardWidgetStub' })[1].vm.$emit('remove', 'w2')
+    await buttonLabelled(wrapper, 'Save').trigger('click')
+
+    expect(savedPositions(wrapper)).toEqual({ w1: 0, w3: 1 })
+  })
+})

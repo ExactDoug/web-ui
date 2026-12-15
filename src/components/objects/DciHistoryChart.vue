@@ -9,11 +9,15 @@ import { getDciSeriesKind } from '@/utils/objectUtils'
 import { escapeHtml } from '@/utils/sanitize'
 import { formatDateTime } from '@/utils/timeFormat'
 import { useChartTheme, formatWithMultiplier } from '@/utils/chartTheme'
+import { withGapBreaks } from '@/utils/chartGaps'
+import { historyPoints } from '@/utils/dciChartOptions'
 
 use([CanvasRenderer, LineChart, GridComponent, TooltipComponent, DataZoomComponent])
 
 const props = defineProps({
   historyData: { type: Object, required: true },
+  /** @type {{ from: number, to: number } | null} ms; the time axis spans it */
+  timeWindow: { type: Object, default: null },
 })
 
 const theme = useChartTheme()
@@ -27,6 +31,7 @@ const chartOption = computed(() => {
   const unit = props.historyData?.unitName ?? ''
 
   const kind = getDciSeriesKind(values)
+  const points = historyPoints(values)
   const isBoolean = kind === 'boolean'
   const isStep = kind === 'boolean' || kind === 'discrete'
 
@@ -44,7 +49,7 @@ const chartOption = computed(() => {
       ...theme.tooltipStyle.value,
       formatter: (params) => {
         const point = params[0]
-        if (!point) return ''
+        if (point?.value?.[1] == null) return ''
         const date = new Date(point.value[0])
         const formatted = formatDateTime(date)
         const value = isBoolean ? boolLabel(point.value[1]) : formatWithMultiplier(point.value[1])
@@ -63,6 +68,7 @@ const chartOption = computed(() => {
     },
     xAxis: {
       type: 'time',
+      ...(props.timeWindow ? { min: props.timeWindow.from, max: props.timeWindow.to } : {}),
       ...axis,
       splitLine: { show: false },
     },
@@ -89,8 +95,8 @@ const chartOption = computed(() => {
       {
         type: 'line',
         step: isStep ? 'end' : undefined,
-        showSymbol: values.length < 50,
-        data: values.map((v) => [new Date(v.timestamp).getTime(), Number(v.value ?? v.avg)]),
+        showSymbol: points.length < 50,
+        data: withGapBreaks(points, props.historyData?.bucketSize),
         smooth: false,
         lineStyle: { width: 1.5, color },
         itemStyle: { color },

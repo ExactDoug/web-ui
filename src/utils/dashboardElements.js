@@ -5,6 +5,7 @@
  */
 
 import {
+  hexToBgrInt,
   parseColorDefinition,
   parseConfigColor,
   toApiColor,
@@ -131,6 +132,8 @@ function chartFromApi(data) {
     ...legendFromApi(data),
     dciList: dciListFromApi(data),
     autoScale: coerceBool(data.autoScale, true),
+    // "Set Y base to min value": without it an automatic range always includes 0.
+    modifyYBase: coerceBool(data.modifyYBase, false),
     minYScaleValue: data.minYScaleValue != null ? coerceNum(data.minYScaleValue, null) : null,
     maxYScaleValue: data.maxYScaleValue != null ? coerceNum(data.maxYScaleValue, null) : null,
     yAxisLabel: data.yAxisLabel ?? '',
@@ -145,6 +148,7 @@ function chartToApi(config, originalData) {
     ...legendToApi(config),
     dciList: dciListToApi(config.dciList, originalData?.dciList),
     autoScale: config.autoScale !== false,
+    modifyYBase: config.modifyYBase === true,
     minYScaleValue: config.minYScaleValue,
     maxYScaleValue: config.maxYScaleValue,
     yAxisLabel: config.yAxisLabel ?? '',
@@ -183,24 +187,35 @@ const GAUGE_DEFAULT_DATA = {
   leftRedZone: 0,
   rightYellowZone: 70,
   rightRedZone: 90,
+  vertical: false,
+  colorMode: 0,
+  customColor: 0,
+  showLegend: true,
+  legendInside: false,
 }
 
 function gaugeFromApi(data) {
   return {
-    gaugeType: coerceNum(data.gaugeType, 0), // 0 dial, 1 bar, 2 text
+    gaugeType: coerceNum(data.gaugeType, 0), // 0 dial, 1 bar, 2 text, 3 circular
     minValue: coerceNum(data.minValue, 0),
     maxValue: coerceNum(data.maxValue, 100),
     leftYellowZone: coerceNum(data.leftYellowZone, 0),
     leftRedZone: coerceNum(data.leftRedZone, 0),
     rightYellowZone: coerceNum(data.rightYellowZone, 70),
     rightRedZone: coerceNum(data.rightRedZone, 90),
+    vertical: coerceBool(data.vertical, false),
+    colorMode: coerceNum(data.colorMode, 0), // 0 zone, 1 custom, 2 active threshold, 3 data source
+    customColor: parseConfigColor(coerceNum(data.customColor, 0)) ?? '#000000',
+    showLegend: coerceBool(data.showLegend, true),
+    legendInside: coerceBool(data.legendInside, false),
   }
 }
 
 /** Legacy GaugeElement.getPreferredHeight; a vertical gauge stacks one per DCI. */
 function gaugePreferredHeight(widget) {
   const data = widget.raw?.data ?? {}
-  const count = coerceBool(data.vertical, false) ? Math.max(1, data.dciList?.length ?? 1) : 1
+  const vertical = widget.config?.vertical ?? coerceBool(data.vertical, false)
+  const count = vertical ? Math.max(1, data.dciList?.length ?? 1) : 1
   const type = widget.config?.gaugeType
   if (type === 1) return 40 * count
   if (type === 2) {
@@ -220,6 +235,12 @@ function gaugeToApi(config) {
     leftRedZone: config.leftRedZone ?? 0,
     rightYellowZone: config.rightYellowZone ?? 70,
     rightRedZone: config.rightRedZone ?? 90,
+    vertical: config.vertical === true,
+    colorMode: config.colorMode ?? 0,
+    // GaugeConfig.customColor is a plain BGR int, not the '0x' string of DCI colors.
+    customColor: config.customColor ? hexToBgrInt(config.customColor) : 0,
+    showLegend: config.showLegend !== false,
+    legendInside: config.legendInside === true,
   }
 }
 

@@ -7,9 +7,10 @@
 import { computed } from 'vue'
 import { summarizeSeries } from '@/utils/dciChartModel'
 import { formatWithMultiplier } from '@/utils/chartTheme'
+import { UNAVAILABLE_HINT } from '@/utils/chartLegendLayout'
 
 const props = defineProps({
-  /** @type {Array<{ name: string, color: string, unit: string, points: Array<[number, number]> }>} */
+  /** @type {Array<{ name: string, color: string, unit: string, points: Array<[number, number]>, unavailable?: boolean }>} */
   series: { type: Array, default: () => [] },
   /** Chosen by `utils/chartLegendLayout.js`. */
   place: {
@@ -24,6 +25,7 @@ const rows = computed(() =>
     name: s.name,
     color: s.color,
     unit: s.unit,
+    unavailable: s.unavailable === true,
     ...summarizeSeries(s.points.map((p) => p[1])),
   })),
 )
@@ -48,10 +50,26 @@ function format(value, unit) {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="(row, i) in rows" :key="`${row.name}-${i}`">
+        <tr
+          v-for="(row, i) in rows"
+          :key="`${row.name}-${i}`"
+          :class="{ 'chart-legend__row--unavailable': row.unavailable }"
+        >
           <th scope="row" class="chart-legend__name">
-            <span class="chart-legend__swatch" :style="{ background: row.color }" />
-            <span class="chart-legend__label" :title="row.name">{{ row.name }}</span>
+            <template v-if="row.unavailable">
+              <span
+                class="chart-legend__swatch chart-legend__swatch--hollow"
+                :style="{ color: row.color }"
+              />
+              <span class="chart-legend__label" :title="`${row.name}: ${UNAVAILABLE_HINT}`">
+                {{ row.name }}
+              </span>
+              <span class="chart-legend__note">(unavailable)</span>
+            </template>
+            <template v-else>
+              <span class="chart-legend__swatch" :style="{ background: row.color }" />
+              <span class="chart-legend__label" :title="row.name">{{ row.name }}</span>
+            </template>
           </th>
           <td>{{ format(row.curr, row.unit) }}</td>
           <td>{{ format(row.min, row.unit) }}</td>

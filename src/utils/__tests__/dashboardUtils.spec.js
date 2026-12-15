@@ -67,6 +67,11 @@ describe('mergeLayout', () => {
     expect(result[1]).toEqual(widgets[1])
   })
 
+  it('keeps an unmoved widget as the same object', () => {
+    const layout = [{ i: 'w1', x: 0, y: 0, w: 2, h: 2 }]
+    expect(mergeLayout(widgets, layout)[0]).toBe(widgets[0])
+  })
+
   it('returns same length as widgets input', () => {
     expect(mergeLayout(widgets, [])).toHaveLength(2)
   })

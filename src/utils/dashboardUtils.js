@@ -35,7 +35,8 @@ export function mergeLayout(widgets, layout) {
   const posMap = Object.fromEntries(layout.map((item) => [item.i, item]))
   return widgets.map((w) => {
     const pos = posMap[String(w.id)]
-    if (!pos) return w
+    // Same object when unmoved, so the widget does not re-render.
+    if (!pos || (pos.x === w.x && pos.y === w.y && pos.w === w.w && pos.h === w.h)) return w
     return { ...w, x: pos.x, y: pos.y, w: pos.w, h: pos.h }
   })
 }

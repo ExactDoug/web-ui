@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { use } from 'echarts/core'
 import { BarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components'
@@ -11,6 +11,7 @@ import { getStatusInfo, getStatusHexColor } from '@/utils/objectUtils'
 import { useChartTheme } from '@/utils/chartTheme'
 import { buildBarOption } from '@/utils/chartOptions'
 import { useWidgetDrillDown } from '@/composables/useWidgetDrillDown'
+import { useElementSize } from '@/composables/useElementSize'
 import { useEffectiveObjectId } from '@/composables/useDashboardContext'
 
 use([BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
@@ -44,11 +45,15 @@ const items = computed(() => {
     }))
 })
 
+const plotRef = ref(null)
+const { width: plotWidth } = useElementSize(plotRef)
+
 const chartOption = computed(() =>
   buildBarOption({
     items: items.value,
     transposed: cfg.value.transposed === true,
     theme,
+    plotWidth: plotWidth.value,
   }),
 )
 </script>
@@ -72,6 +77,7 @@ const chartOption = computed(() =>
     </div>
     <div
       v-else
+      ref="plotRef"
       class="chart-wrap"
       :class="{ 'chart-wrap--clickable': hasDrillDown }"
       v-bind="drillDownBindings"

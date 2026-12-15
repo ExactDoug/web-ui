@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { computed } from 'vue'
-import { buildLineChartOption, buildSeriesPoints } from '@/utils/dciChartOptions'
+import { buildLineChartOption, buildSeriesPoints, historyPoints } from '@/utils/dciChartOptions'
 import { createChartModel } from '@/utils/dciChartModel'
 
 /** Minimal stand-in for useChartTheme()'s snapshot. */
@@ -627,6 +627,30 @@ describe('point ordering contract', () => {
     const ascending = { ...descending, values: [...descending.values].reverse() }
     const points = buildSeriesPoints([ascending], theme)[0].points
     expect(points.at(-1)[1]).toBe(30)
+  })
+})
+
+describe('historyPoints', () => {
+  const newestFirst = [
+    { timestamp: '2026-08-31T12:02:00Z', avg: 30 },
+    { timestamp: '2026-08-31T12:01:00Z', value: '20' },
+    { timestamp: '2026-08-31T12:00:00Z', value: '10' },
+  ]
+
+  it('puts the oldest point first, reading a bucket by its average', () => {
+    expect(historyPoints(newestFirst)).toEqual([
+      [Date.parse('2026-08-31T12:00:00Z'), 10],
+      [Date.parse('2026-08-31T12:01:00Z'), 20],
+      [Date.parse('2026-08-31T12:02:00Z'), 30],
+    ])
+  })
+
+  it('negates inverted values', () => {
+    expect(historyPoints(newestFirst, true).map((p) => p[1])).toEqual([-10, -20, -30])
+  })
+
+  it('reads no rows as no points', () => {
+    expect(historyPoints(undefined)).toEqual([])
   })
 })
 

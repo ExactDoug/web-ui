@@ -11,6 +11,8 @@ import { isTemplateDci } from '@/utils/templateDci'
 // per item in a v-for).
 const props = defineProps({
   entry: { type: Object, required: true },
+  /** The palette color charts give this row when it has no color of its own. */
+  autoColor: { type: String, required: true },
 })
 
 const emit = defineEmits(['update', 'remove'])
@@ -45,9 +47,12 @@ const selectedDci = computed({
   },
 })
 
+const isAutoColor = computed(() => !props.entry.color)
+
+// PrimeVue ColorPicker works with the hex digits only, and draws null as red.
 const colorValue = computed({
-  get: () => (props.entry.color ? props.entry.color.replace(/^#/, '') : null),
-  set: (v) => emit('update', { color: v ? '#' + String(v).replace(/^#/, '') : null }),
+  get: () => (props.entry.color ?? props.autoColor).replace(/^#/, ''),
+  set: (v) => emit('update', { color: '#' + String(v).replace(/^#/, '') }),
 })
 
 const nodeLabel = computed(() => {
@@ -81,7 +86,21 @@ const nodeLabel = computed(() => {
       class="dci-row-name"
       @update:model-value="emit('update', { name: $event })"
     />
-    <ColorPicker v-model="colorValue" />
+    <div class="dci-row-color">
+      <ColorPicker v-model="colorValue" v-tooltip.top="isAutoColor ? 'Automatic color' : null" />
+      <span v-if="isAutoColor" class="dci-row-color-auto">auto</span>
+      <Button
+        v-else
+        v-tooltip.top="'Use automatic color'"
+        icon="pi pi-undo"
+        size="small"
+        text
+        rounded
+        severity="secondary"
+        aria-label="Use automatic color"
+        @click="emit('update', { color: null })"
+      />
+    </div>
     <Button
       icon="pi pi-times"
       size="small"
@@ -129,5 +148,18 @@ const nodeLabel = computed(() => {
 .dci-row-name {
   flex: 1;
   min-width: 0;
+}
+
+.dci-row-color {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: 4.25rem;
+  flex-shrink: 0;
+}
+
+.dci-row-color-auto {
+  font-size: 0.75rem;
+  color: var(--p-text-muted-color);
 }
 </style>

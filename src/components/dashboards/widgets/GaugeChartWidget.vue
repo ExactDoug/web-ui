@@ -6,8 +6,17 @@ import { TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import VChart from 'vue-echarts'
 import QueryErrorState from '@/components/common/QueryErrorState.vue'
+import BarGauge from './gauge/BarGauge.vue'
+import CircularGauge from './gauge/CircularGauge.vue'
 import { useChartTheme } from '@/utils/chartTheme'
-import { getStatusHexColor } from '@/utils/objectUtils'
+import {
+  GAUGE_COLOR_MODE,
+  GAUGE_TYPE,
+  gaugeFillSegments,
+  gaugeItemColor,
+  gaugeRange,
+  zoneBands,
+} from '@/utils/gaugeDisplay'
 import { useWidgetDrillDown } from '@/composables/useWidgetDrillDown'
 import { useGaugeItems } from '@/composables/useGaugeItems'
 
@@ -33,62 +42,46 @@ const unconfiguredMessage = computed(() => {
 
 const hasNoData = computed(() => isScripted.value && items.value.length === 0)
 
-// Legacy gauge types: 0 dial, 1 bar, 2 text
-const gaugeType = computed(() => cfg.value.gaugeType ?? 0)
+const gaugeType = computed(() => cfg.value.gaugeType ?? GAUGE_TYPE.DIAL)
+const vertical = computed(() => cfg.value.vertical === true)
+const showName = computed(() => cfg.value.showLegend !== false)
 
-const range = computed(() => {
-  const min = cfg.value.minValue ?? 0
-  const max = cfg.value.maxValue ?? 100
-  return { min, max: max > min ? max : min + 100 }
-})
-
-// Zones at both ends: below leftRed/leftYellow and above rightYellow/rightRed.
-const axisColorStops = computed(() => {
-  const { min, max } = range.value
-  const span = max - min
-  const frac = (v) => Math.min(1, Math.max(0, (v - min) / span))
-  const red = getStatusHexColor(4)
-  const yellow = getStatusHexColor(1)
-  const ok = getStatusHexColor(0)
-
-  const stops = []
-  const leftRed = frac(cfg.value.leftRedZone ?? 0)
-  const leftYellow = frac(cfg.value.leftYellowZone ?? 0)
-  const rightYellow = frac(cfg.value.rightYellowZone ?? 0)
-  const rightRed = frac(cfg.value.rightRedZone ?? 0)
-
-  if (leftRed > 0) stops.push([leftRed, red])
-  if (leftYellow > leftRed) stops.push([leftYellow, yellow])
-  const okEnd = rightYellow > leftYellow ? rightYellow : 1
-  stops.push([okEnd, ok])
-  if (rightRed > rightYellow) stops.push([rightRed, yellow])
-  if (rightRed < 1) stops.push([1, red])
-  // Drop degenerate stops (equal fractions)
-  return stops.filter((s, i) => i === 0 || s[0] > stops[i - 1][0])
-})
-
-function statusColorForValue(value) {
-  const leftRed = cfg.value.leftRedZone ?? 0
-  const leftYellow = cfg.value.leftYellowZone ?? 0
-  const rightYellow = cfg.value.rightYellowZone ?? 0
-  const rightRed = cfg.value.rightRedZone ?? 0
-  if ((leftRed > range.value.min && value < leftRed) || (rightRed > 0 && value >= rightRed)) {
-    return getStatusHexColor(4)
-  }
-  if (
-    (leftYellow > range.value.min && value < leftYellow) ||
-    (rightYellow > 0 && value >= rightYellow)
-  ) {
-    return getStatusHexColor(1)
-  }
-  return getStatusHexColor(0)
-}
+const range = computed(() => gaugeRange(cfg.value))
 
 // DCI items carry mapped or formatted text; scripted numbers and DCIs without a value keep two
 // decimals.
 const valueText = (item) =>
-  item.displayValue ??
-  `${Math.round(item.value * 100) / 100}${item.unitName ? ' ' + item.unitName : ''}`
+  item.unavailable
+    ? 'Unavailable'
+    : (item.displayValue ??
+      `${Math.round(item.value * 100) / 100}${item.unitName ? ' ' + item.unitName : ''}`)
+
+// An unavailable item has no color (muted text) and nothing filled.
+const cells = computed(() =>
+  items.value.map((item) => ({
+    name: item.name,
+    text: valueText(item),
+    color: item.unavailable ? null : gaugeItemColor(item, cfg.value, range.value),
+    segments: item.unavailable ? [] : gaugeFillSegments(item, cfg.value, range.value),
+  })),
+)
+
+// Legacy paints the whole scale in one color outside zone mode; gaps between zones stay plain.
+function dialAxisStops(item) {
+  if ((cfg.value.colorMode ?? GAUGE_COLOR_MODE.ZONE) !== GAUGE_COLOR_MODE.ZONE) {
+    return [[1, gaugeItemColor(item, cfg.value, range.value)]]
+  }
+  const plain = theme.ink.value.grid
+  const stops = []
+  let reached = 0
+  for (const band of zoneBands(cfg.value, range.value)) {
+    if (band.from > reached) stops.push([band.from, plain])
+    stops.push([band.to, band.color])
+    reached = band.to
+  }
+  if (reached < 1) stops.push([1, plain])
+  return stops
+}
 
 function gaugeOptionFor(item) {
   return {
@@ -101,12 +94,17 @@ function gaugeOptionFor(item) {
         max: range.value.max,
         startAngle: 210,
         endAngle: -30,
-        axisLine: { lineStyle: { width: 10, color: axisColorStops.value } },
+        axisLine: { lineStyle: { width: 10, color: dialAxisStops(item) } },
         pointer: { width: 4, itemStyle: { color: theme.ink.value.text } },
         axisTick: { show: false },
         splitLine: { length: 8, lineStyle: { color: 'auto', width: 1 } },
         axisLabel: { fontSize: 9, color: theme.ink.value.muted, distance: 12 },
-        title: { fontSize: 11, color: theme.ink.value.text, offsetCenter: [0, '75%'] },
+        title: {
+          show: showName.value,
+          fontSize: 11,
+          color: theme.ink.value.text,
+          offsetCenter: [0, '75%'],
+        },
         detail: {
           fontSize: 16,
           fontWeight: 'bold',
@@ -120,11 +118,11 @@ function gaugeOptionFor(item) {
   }
 }
 
-const percentFor = (item) =>
-  Math.min(
-    100,
-    Math.max(0, ((item.value - range.value.min) / (range.value.max - range.value.min)) * 100),
-  )
+// Legacy never wraps: one row of gauges, or one column when vertical.
+const gridStyle = computed(() => {
+  const tracks = `repeat(${Math.max(1, items.value.length)}, minmax(0, 1fr))`
+  return vertical.value ? { gridTemplateRows: tracks } : { gridTemplateColumns: tracks }
+})
 </script>
 
 <template>
@@ -148,14 +146,23 @@ const percentFor = (item) =>
       <i class="pi pi-gauge" />
       <span>No data returned</span>
     </div>
+    <BarGauge
+      v-else-if="gaugeType === GAUGE_TYPE.BAR"
+      :class="{ 'gauge-clickable': hasDrillDown }"
+      :cells="cells"
+      :range="range"
+      :vertical="vertical"
+      :show-name="showName"
+      v-bind="drillDownBindings"
+    />
     <div
       v-else
       class="gauge-grid"
-      :class="{ 'gauge-grid--clickable': hasDrillDown }"
-      :style="{ '--gauge-cols': Math.min(items.length, 4) }"
+      :class="{ 'gauge-clickable': hasDrillDown }"
+      :style="gridStyle"
       v-bind="drillDownBindings"
     >
-      <template v-if="gaugeType === 0">
+      <template v-if="gaugeType === GAUGE_TYPE.DIAL">
         <VChart
           v-for="(item, i) in items"
           :key="i"
@@ -165,32 +172,22 @@ const percentFor = (item) =>
         />
       </template>
 
-      <template v-else-if="gaugeType === 1">
-        <div v-for="(item, i) in items" :key="i" class="bar-gauge">
-          <div class="bar-gauge-header">
-            <span class="bar-gauge-name">{{ item.name }}</span>
-            <span class="bar-gauge-value" :style="{ color: statusColorForValue(item.value) }">
-              {{ valueText(item) }}
-            </span>
-          </div>
-          <div class="bar-gauge-track">
-            <div
-              class="bar-gauge-fill"
-              :style="{
-                width: percentFor(item) + '%',
-                background: statusColorForValue(item.value),
-              }"
-            />
-          </div>
-        </div>
+      <template v-else-if="gaugeType === GAUGE_TYPE.CIRCULAR">
+        <CircularGauge
+          v-for="(cell, i) in cells"
+          :key="i"
+          :cell="cell"
+          :show-name="showName"
+          :name-inside="cfg.legendInside === true"
+        />
       </template>
 
       <template v-else>
-        <div v-for="(item, i) in items" :key="i" class="text-gauge">
-          <span class="text-gauge-value" :style="{ color: statusColorForValue(item.value) }">
-            {{ valueText(item) }}
+        <div v-for="(cell, i) in cells" :key="i" class="text-gauge">
+          <span class="text-gauge-value" :style="cell.color ? { color: cell.color } : null">
+            {{ cell.text }}
           </span>
-          <span class="text-gauge-name">{{ item.name }}</span>
+          <span v-if="showName" class="text-gauge-name">{{ cell.name }}</span>
         </div>
       </template>
     </div>
@@ -208,14 +205,13 @@ const percentFor = (item) =>
 .gauge-grid {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(var(--gauge-cols, 1), 1fr);
   align-items: stretch;
   gap: 0.25rem;
   min-width: 0;
   min-height: 0;
 }
 
-.gauge-grid--clickable {
+.gauge-clickable {
   cursor: pointer;
 }
 
@@ -223,47 +219,6 @@ const percentFor = (item) =>
   width: 100%;
   height: 100%;
   min-height: 0;
-}
-
-.bar-gauge {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.375rem;
-  padding: 0.5rem 0.75rem;
-}
-
-.bar-gauge-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.bar-gauge-name {
-  font-size: 0.75rem;
-  color: var(--p-text-muted-color);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.bar-gauge-value {
-  font-size: 0.875rem;
-  font-weight: 700;
-}
-
-.bar-gauge-track {
-  height: 10px;
-  border-radius: 5px;
-  background: var(--p-surface-200, #e2e8f0);
-  overflow: hidden;
-}
-
-.bar-gauge-fill {
-  height: 100%;
-  border-radius: 5px;
-  transition: width 0.3s ease;
 }
 
 .text-gauge {
@@ -279,6 +234,7 @@ const percentFor = (item) =>
   font-size: 1.5rem;
   font-weight: 700;
   line-height: 1;
+  color: var(--p-text-muted-color);
 }
 
 .text-gauge-name {

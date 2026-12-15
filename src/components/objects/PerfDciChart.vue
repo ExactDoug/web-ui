@@ -13,6 +13,7 @@ import {
 import Skeleton from 'primevue/skeleton'
 import Button from 'primevue/button'
 import ChartStatsLegend from '@/components/common/ChartStatsLegend.vue'
+import WheelZoomGate from '@/components/common/WheelZoomGate.vue'
 import { escapeHtml } from '@/utils/sanitize'
 import { parseConfigColor } from '@/utils/colorUtils'
 import { formatDateTime } from '@/utils/timeFormat'
@@ -20,6 +21,8 @@ import { resolveHref, isPlainLeftClick } from '@/utils/navigation'
 import { useChartTheme } from '@/utils/chartTheme'
 import { useElementSize } from '@/composables/useElementSize'
 import { resolveLegendLayout } from '@/utils/chartLegendLayout'
+import { withGapBreaks } from '@/utils/chartGaps'
+import { historyPoints } from '@/utils/dciChartOptions'
 
 use([
   CanvasRenderer,
@@ -35,7 +38,7 @@ const props = defineProps({
   /**
    * Array of series descriptors:
    * { name, color, automaticColor, isArea, historyData }
-   * historyData: { values: [{timestamp, value}], unitName }
+   * historyData: a history response ({ values, unitName, bucketSize })
    */
   series: { type: Array, required: true },
   /**
@@ -46,9 +49,17 @@ const props = defineProps({
   loading: { type: Boolean, default: false },
   /** @type {import('vue').PropType<object>} */
   chartTarget: { type: Object, default: null },
+  /** @type {{ from: number, to: number } | null} ms; the time axis spans it */
+  timeWindow: { type: Object, default: null },
 })
 
 const emit = defineEmits(['open-chart'])
+
+const chartRef = ref(null)
+
+function resetZoom() {
+  chartRef.value?.dispatchAction({ type: 'dataZoom', start: 0, end: 100 })
+}
 
 const theme = useChartTheme()
 
@@ -89,15 +100,15 @@ const legendLayout = computed(() =>
 const showLegend = computed(() => legendLayout.value.mode === 'plain')
 const showStatsLegend = computed(() => legendLayout.value.mode === 'extended')
 
+// Oldest first: the extended legend's "Curr" is the last point.
+const seriesPoints = computed(() => props.series.map((s) => historyPoints(s.historyData?.values)))
+
 const statsSeries = computed(() =>
   props.series.map((s, i) => ({
     name: s.name,
     color: seriesColor(s, i),
     unit: s.historyData?.unitName ?? '',
-    points: (s.historyData?.values ?? []).map((v) => [
-      new Date(v.timestamp).getTime(),
-      Number(v.value),
-    ]),
+    points: seriesPoints.value[i],
   })),
 )
 
@@ -114,16 +125,16 @@ const chartOption = computed(() => {
   const unit = props.series[0]?.historyData?.unitName ?? ''
 
   const echartsSeriesList = props.series.map((s, i) => {
-    const values = s.historyData?.values ?? []
+    const points = seriesPoints.value[i]
     const color = seriesColor(s, i)
     const seriesDef = {
       name: s.name,
       type: 'line',
-      showSymbol: values.length < 50,
+      showSymbol: points.length < 50,
       smooth: false,
       lineStyle: { width: 1.5, ...(color ? { color } : {}) },
       itemStyle: color ? { color } : {},
-      data: values.map((v) => [new Date(v.timestamp).getTime(), Number(v.value)]),
+      data: withGapBreaks(points, s.historyData?.bucketSize),
     }
     if (s.isArea) {
       // No color: an explicit one overrides ECharts' derived gradient with a flat gray fill.
@@ -149,11 +160,14 @@ const chartOption = computed(() => {
       formatter: (params) => {
         if (!params?.length) return ''
         const date = formatDateTime(params[0].value[0])
-        // p.marker is ECharts' own colour-swatch HTML; everything else is server data.
-        const lines = params.map(
-          (p) =>
-            `${p.marker}${escapeHtml(p.seriesName)}: ${escapeHtml(p.value[1])}${unit ? ' ' + escapeHtml(unit) : ''}`,
-        )
+        // p.marker is ECharts' own colour-swatch HTML; everything else is server data. Bucket
+        // averages carry every decimal.
+        const lines = params
+          .filter((p) => p.value[1] != null)
+          .map(
+            (p) =>
+              `${p.marker}${escapeHtml(p.seriesName)}: ${escapeHtml(String(Math.round(p.value[1] * 100) / 100))}${unit ? ' ' + escapeHtml(unit) : ''}`,
+          )
         return [date, ...lines].join('<br/>')
       },
     },
@@ -166,7 +180,10 @@ const chartOption = computed(() => {
       top: topPadding + Math.max(legendBand, axisNameBand),
       bottom: 50,
     },
-    xAxis: { type: 'time' },
+    xAxis: {
+      type: 'time',
+      ...(props.timeWindow ? { min: props.timeWindow.from, max: props.timeWindow.to } : {}),
+    },
     yAxis: {
       type: cfg.logScaleEnabled ? 'log' : 'value',
       name: cfg.yAxisLabel || unit || undefined,
@@ -202,7 +219,15 @@ const chartOption = computed(() => {
     <Skeleton v-if="loading" height="280px" class="chart-skeleton" />
     <template v-else>
       <div class="chart-body">
-        <VChart :option="chartOption" autoresize style="height: 280px; width: 100%" />
+        <WheelZoomGate>
+          <VChart
+            ref="chartRef"
+            :option="chartOption"
+            autoresize
+            style="height: 280px; width: 100%"
+            @zr:dblclick="resetZoom"
+          />
+        </WheelZoomGate>
         <div v-if="hasNoData" class="no-data-overlay">
           <i class="pi pi-chart-line no-data-icon" />
           <span>No data</span>

@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import NetworkMapCanvas from '@/components/network-maps/NetworkMapCanvas.vue'
 import QueryErrorState from '@/components/common/QueryErrorState.vue'
+import WheelZoomGate from '@/components/common/WheelZoomGate.vue'
 import { useNetworkMap } from '@/queries/useNetworkMapQueries'
 
 const props = defineProps({
@@ -30,7 +31,9 @@ const { data: mapData, isLoading, isError, error, refetch } = useNetworkMap(mapI
       <span>Map not found</span>
     </div>
     <div v-else class="map-canvas-wrap">
-      <NetworkMapCanvas :map-data="mapData" :draggable="false" />
+      <WheelZoomGate>
+        <NetworkMapCanvas :map-data="mapData" :draggable="false" />
+      </WheelZoomGate>
     </div>
   </div>
 </template>

@@ -3,10 +3,12 @@ import { ref } from 'vue'
 import Button from 'primevue/button'
 import ObjectPickerDialog from '@/components/objects/ObjectPickerDialog.vue'
 import DciListRow from './DciListRow.vue'
+import { useChartTheme } from '@/utils/chartTheme'
 import { useWidgetEditor } from '../editorContext'
 
 // Edits form.dciList (ChartDciConfig). Add flow: pick a node, then one of its DCIs in the row.
 const { form } = useWidgetEditor()
+const theme = useChartTheme()
 
 const nodePickerVisible = ref(false)
 
@@ -57,6 +59,7 @@ function removeEntry(index) {
         v-for="(entry, i) in form.dciList"
         :key="`${entry.nodeId}-${entry.dciId}-${i}`"
         :entry="entry"
+        :auto-color="theme.seriesColor(i)"
         @update="updateEntry(i, $event)"
         @remove="removeEntry(i)"
       />

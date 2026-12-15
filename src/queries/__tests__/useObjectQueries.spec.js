@@ -272,25 +272,10 @@ describe('useDciValues', () => {
 })
 
 describe('useDciHistory window', () => {
-  it('ends the window at endAt when one is given', async () => {
+  it('reads the whole window, ending at endAt when one is given', async () => {
     objectsApi.getDciHistory.mockResolvedValue({ values: [] })
 
-    withComposable(() => useDciHistory(7, 9, { endAt: 1_000_000 }))
-    await settle()
-
-    expect(objectsApi.getDciHistory).toHaveBeenCalledWith(7, 9, {
-      timeFrom: 1_000_000 - 24 * 60 * 60,
-      timeTo: 1_000_000,
-      maxRows: 500,
-    })
-  })
-
-  it('asks for buckets over the whole window when bucketed', async () => {
-    objectsApi.getDciHistory.mockResolvedValue({ values: [] })
-
-    withComposable(() =>
-      useDciHistory(7, 9, { endAt: 1_000_000, timeRangeSeconds: 30 * 86400, bucketed: true }),
-    )
+    withComposable(() => useDciHistory(7, 9, { endAt: 1_000_000, timeRangeSeconds: 30 * 86400 }))
     await settle()
 
     expect(objectsApi.getDciHistory).toHaveBeenCalledWith(7, 9, {
@@ -302,14 +287,24 @@ describe('useDciHistory window', () => {
     })
   })
 
-  it('caches a bucketed window apart from a sampled one', async () => {
+  it('spans the axis over the window that ends at endAt', () => {
+    objectsApi.getDciHistory.mockResolvedValue({ values: [] })
+    const { api } = withComposable(() =>
+      useDciHistory(7, 9, { endAt: 1_000_000, timeRangeSeconds: 3600 }),
+    )
+
+    expect(api.timeWindow.value).toEqual({ from: 1_000_000_000 - 3_600_000, to: 1_000_000_000 })
+  })
+
+  it('ends a window ending now when its data arrived', async () => {
     objectsApi.getDciHistory.mockResolvedValue({ values: [] })
 
-    withComposable(() => useDciHistory(7, 9, { endAt: 1_000_000 }))
-    withComposable(() => useDciHistory(7, 9, { endAt: 1_000_000, bucketed: true }))
+    const { api } = withComposable(() => useDciHistory(7, 9))
     await settle()
 
-    expect(objectsApi.getDciHistory).toHaveBeenCalledTimes(2)
+    const { from, to } = api.timeWindow.value
+    expect(to).toBe(api.dataUpdatedAt.value)
+    expect(to - from).toBe(24 * 3_600_000)
   })
 
   it('caches an anchored window apart from the window ending now', async () => {

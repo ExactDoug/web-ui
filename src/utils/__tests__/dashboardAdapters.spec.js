@@ -436,6 +436,60 @@ describe('serializeDashboard', () => {
     expect(written).toMatchObject({ dciId: 72, type: 1, column: '', instance: '' })
   })
 
+  it('maps "Set Y base to min value" both ways, off when absent', () => {
+    const obj = makeObj({
+      elements: [
+        { guid: 'a', type: 1, layout: {}, data: { dciList: [], modifyYBase: true } },
+        { guid: 'b', type: 1, layout: {}, data: { dciList: [] } },
+      ],
+    })
+    const adapted = adaptApiDashboard(obj)
+    expect(adapted.widgets.map((w) => w.config.modifyYBase)).toEqual([true, false])
+    expect(serializeDashboard(adapted).elements.map((e) => e.data.modifyYBase)).toEqual([
+      true,
+      false,
+    ])
+  })
+
+  it('maps the gauge layout and color fields both ways', () => {
+    const obj = makeObj({
+      elements: [
+        {
+          guid: 'g',
+          type: 13,
+          layout: {},
+          data: {
+            dciList: [],
+            gaugeType: 3,
+            vertical: 'true',
+            colorMode: 1,
+            customColor: 0x7ec22e,
+            showLegend: false,
+            legendInside: true,
+          },
+        },
+      ],
+    })
+    const adapted = adaptApiDashboard(obj)
+    expect(adapted.widgets[0].config).toMatchObject({
+      gaugeType: 3,
+      vertical: true,
+      colorMode: 1,
+      customColor: '#2ec27e',
+      showLegend: false,
+      legendInside: true,
+    })
+    const [el] = serializeDashboard(adapted).elements
+    expect(el.data).toMatchObject({
+      gaugeType: 3,
+      vertical: true,
+      colorMode: 1,
+      customColor: 0x7ec22e,
+      showLegend: false,
+      legendInside: true,
+    })
+  })
+
   it('keeps a scripted gauge element type and its unmodeled GaugeConfig fields', () => {
     const obj = makeObj({
       elements: [

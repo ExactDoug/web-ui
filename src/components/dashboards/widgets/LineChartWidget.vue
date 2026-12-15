@@ -12,11 +12,13 @@ import { CanvasRenderer } from 'echarts/renderers'
 import VChart from 'vue-echarts'
 import QueryErrorState from '@/components/common/QueryErrorState.vue'
 import ChartStatsLegend from '@/components/common/ChartStatsLegend.vue'
+import WheelZoomGate from '@/components/common/WheelZoomGate.vue'
 import { escapeHtml } from '@/utils/sanitize'
 import { useDciHistory } from '@/queries/useObjectQueries'
 import { useChartTheme, formatWithMultiplier, timeAxisSplitNumber } from '@/utils/chartTheme'
 import { withGapBreaks } from '@/utils/chartGaps'
-import { resolveLegendLayout, isSidePlacement } from '@/utils/chartLegendLayout'
+import { historyPoints } from '@/utils/dciChartOptions'
+import { resolveLegendLayout, isSidePlacement, UNAVAILABLE_HINT } from '@/utils/chartLegendLayout'
 import { useElementSize } from '@/composables/useElementSize'
 import { useWidgetDrillDown } from '@/composables/useWidgetDrillDown'
 import { useWidgetActive } from '@/composables/useWidgetActive'
@@ -70,23 +72,15 @@ const queries = Array.from({ length: MAX_DCIS }, (_, i) => {
       () => active.value && i < dciList.value.length && !!nodeId.value && !!dciId.value,
     ),
     timeRangeSeconds,
-    bucketed: true,
     refetchInterval: (props.widget.config?.refreshRate ?? 30) * 1000,
   })
 })
 
-// Oldest first: the server sends newest first, and the legend's "Curr" is the last point. A
-// bucketed row carries avg/min/max instead of value.
+// Oldest first: the legend's "Curr" is the last point.
 const seriesPoints = computed(() =>
-  dciList.value.slice(0, MAX_DCIS).map((dci, i) => {
-    const invert = dci.invertValues === true
-    return (queries[i]?.data?.value?.values ?? [])
-      .map((v) => {
-        const n = Number(v.value ?? v.avg)
-        return [new Date(v.timestamp).getTime(), invert ? -n : n]
-      })
-      .sort((a, b) => a[0] - b[0])
-  }),
+  dciList.value
+    .slice(0, MAX_DCIS)
+    .map((dci, i) => historyPoints(queries[i]?.data?.value?.values, dci.invertValues === true)),
 )
 
 // The window the queries asked for ends when their data arrived, so the axis spans the whole
@@ -102,9 +96,18 @@ const windowEnd = computed(
 const isLoading = computed(
   () => isResolving.value || queries.some((q, i) => i < dciList.value.length && q.isLoading.value),
 )
-const hasError = computed(
-  () => !!resolveError.value || queries.some((q, i) => i < dciList.value.length && q.isError.value),
+// A series whose history cannot be read (a deleted DCI answers 404) is left out and marked in
+// the legend, as legacy draws the rest under its error banner. Once read, a failed refresh keeps
+// the last data.
+const unavailable = computed(() =>
+  dciList.value
+    .slice(0, MAX_DCIS)
+    .map((_, i) => queries[i].isError.value && !queries[i].data.value),
 )
+const hasError = computed(
+  () => !!resolveError.value || (unavailable.value.length > 0 && unavailable.value.every(Boolean)),
+)
+const unavailableCount = computed(() => unavailable.value.filter(Boolean).length)
 const firstError = computed(() => {
   if (resolveError.value) return resolveError.value
   const q = queries.find((q, i) => i < dciList.value.length && q.isError.value)
@@ -142,6 +145,12 @@ const plotRef = ref(null)
 const { width: widgetWidth, height: widgetHeight } = useElementSize(rootRef)
 const { width: plotWidth } = useElementSize(plotRef)
 
+const chartRef = ref(null)
+
+function resetZoom() {
+  chartRef.value?.dispatchAction({ type: 'dataZoom', start: 0, end: 100 })
+}
+
 const legendLayout = computed(() =>
   resolveLegendLayout({
     width: widgetWidth.value,
@@ -168,6 +177,7 @@ const statsSeries = computed(() =>
     color: dci.color ?? theme.seriesColor(i),
     unit: queries[i]?.data?.value?.unitName ?? '',
     points: seriesPoints.value[i],
+    unavailable: unavailable.value[i],
   })),
 )
 
@@ -205,6 +215,10 @@ const chartOption = computed(() => {
   const SIDE_LEGEND_BAND = 130
   const legendAt = showLegend.value ? legendPlace.value : null
   const legendOnSide = isSidePlacement(legendAt)
+  const legendText = theme.legendStyle.value.textStyle
+  const unavailableNames = new Set(
+    seriesList.filter((_, i) => unavailable.value[i]).map((s) => s.name),
+  )
 
   return {
     backgroundColor: 'transparent',
@@ -231,6 +245,17 @@ const chartOption = computed(() => {
       ? {
           type: 'scroll',
           ...theme.legendStyle.value,
+          // One muted entry with an empty swatch, as ChartValueLegend marks it.
+          data: seriesList.map((s, i) =>
+            unavailable.value[i]
+              ? {
+                  name: s.name,
+                  textStyle: { color: theme.ink.value.muted, fontStyle: 'italic' },
+                  itemStyle: { color: 'transparent', borderColor: s.color, borderWidth: 1.5 },
+                }
+              : s.name,
+          ),
+          formatter: (name) => (unavailableNames.has(name) ? `${name} (unavailable)` : name),
           ...(legendOnSide
             ? {
                 orient: 'vertical',
@@ -238,7 +263,7 @@ const chartOption = computed(() => {
                 [legendAt]: 4,
                 width: SIDE_LEGEND_BAND,
                 textStyle: {
-                  ...theme.legendStyle.value.textStyle,
+                  ...legendText,
                   width: SIDE_LEGEND_BAND - 24,
                   overflow: 'truncate',
                 },
@@ -269,7 +294,8 @@ const chartOption = computed(() => {
     },
     yAxis: {
       type: cfg.value.logScaleEnabled ? 'log' : 'value',
-      scale: autoScale,
+      // `scale` false keeps 0 in the range, as legacy does unless the Y base follows the data.
+      scale: autoScale && cfg.value.modifyYBase === true,
       ...(autoScale
         ? {}
         : {
@@ -322,7 +348,15 @@ const chartOption = computed(() => {
         :class="{ 'chart-wrap--clickable': hasDrillDown }"
         v-bind="drillDownBindings"
       >
-        <VChart class="chart" :option="chartOption" autoresize />
+        <WheelZoomGate>
+          <VChart
+            ref="chartRef"
+            class="chart"
+            :option="chartOption"
+            autoresize
+            @zr:dblclick="resetZoom"
+          />
+        </WheelZoomGate>
         <div v-if="hasNoData" class="no-data-overlay">
           <i class="pi pi-chart-line no-data-icon" />
           <span>No values found</span>
@@ -332,6 +366,15 @@ const chartOption = computed(() => {
       <small v-if="tableEntryCount" class="chart-note">
         Not shown: {{ tableEntryCount }} table DCI
         {{ tableEntryCount === 1 ? 'column' : 'columns' }} (waiting for server support)
+      </small>
+      <!-- Otherwise the legend marks them. -->
+      <small
+        v-if="unavailableCount && !showLegend && !showStatsLegend"
+        class="chart-note"
+        :title="UNAVAILABLE_HINT"
+      >
+        Not shown: {{ unavailableCount }} {{ unavailableCount === 1 ? 'DCI' : 'DCIs' }} the server
+        could not read
       </small>
     </template>
   </div>

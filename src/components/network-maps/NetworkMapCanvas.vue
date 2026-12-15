@@ -202,11 +202,16 @@ function syncOverlay() {
 
 // Replaces cytoscape's wheel zoom, whose scroll-device auto-calibration changes the zoom step
 // after the first few events. deltaMode-aware formula from d3-zoom.
+// The x10 is for a trackpad pinch (Ctrl + small deltas); the cap keeps Ctrl + mouse wheel, which
+// gets it too, at about one plain notch (log2 units).
+const MAX_WHEEL_ZOOM_STEP = 0.25
+
 function handleWheel(e) {
   if (!cy) return
   e.preventDefault()
-  const dy =
+  const raw =
     -e.deltaY * (e.deltaMode === 1 ? 0.05 : e.deltaMode === 2 ? 1 : 0.002) * (e.ctrlKey ? 10 : 1)
+  const dy = Math.max(-MAX_WHEEL_ZOOM_STEP, Math.min(MAX_WHEEL_ZOOM_STEP, raw))
   const rect = cyContainerRef.value.getBoundingClientRect()
   cy.zoom({
     level: cy.zoom() * Math.pow(2, dy),

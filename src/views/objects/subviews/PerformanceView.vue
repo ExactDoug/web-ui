@@ -8,10 +8,9 @@ import RefetchIndicator from '@/components/common/RefetchIndicator.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import AppLink from '@/components/common/AppLink.vue'
 import PerfDciChart from '@/components/objects/PerfDciChart.vue'
-import { usePerformanceDcis, objectKeys } from '@/queries/useObjectQueries'
+import { usePerformanceDcis, dciHistoryQuery } from '@/queries/useObjectQueries'
+import { provideWheelZoomGate } from '@/composables/useWheelZoomGate'
 import { useDciConfigList } from '@/queries/useDciConfigQueries'
-import { getDciHistory } from '@/api/objectsApi'
-import { MODERATE_TIER } from '@/queries/config'
 import { objectTarget } from '@/utils/routeTargets'
 import { resolveHref, isPlainLeftClick } from '@/utils/navigation'
 import { DCI_TARGET_CLASSES } from '@/utils/objectUtils'
@@ -21,6 +20,9 @@ import { createChartModel, serializeToQuery, CHART_TIME_PRESETS } from '@/utils/
 const props = defineProps({
   object: { type: Object, required: true },
 })
+
+// A scrolling list of charts: the plain wheel scrolls it.
+provideWheelZoomGate(true)
 
 const isDciTarget = computed(
   () => DCI_TARGET_CLASSES.has(props.object.class) && props.object.class !== 'Template',
@@ -34,40 +36,6 @@ const {
 } = usePerformanceDcis(objectId, { enabled: isDciTarget })
 
 const dcis = computed(() => (perfData.value?.dcis ?? []).filter((d) => d.chartConfig.enabled))
-
-function computePerfTimeRange(timeRange, timeUnits) {
-  const now = Math.floor(Date.now() / 1000)
-  const multipliers = { 0: 60, 1: 3600, 2: 86400 }
-  const seconds = (timeRange ?? 24) * (multipliers[timeUnits ?? 1] ?? 3600)
-  return { timeFrom: now - seconds, timeTo: now }
-}
-
-const historyQueries = useQueries({
-  queries: computed(() =>
-    dcis.value.map((dci) => {
-      const { timeFrom, timeTo } = computePerfTimeRange(
-        dci.chartConfig.timeRange,
-        dci.chartConfig.timeUnits,
-      )
-      return {
-        queryKey: [...objectKeys.dciHistory(objectId.value, dci.id), timeFrom, timeTo],
-        queryFn: () => getDciHistory(objectId.value, dci.id, { timeFrom, timeTo, maxRows: 500 }),
-        enabled: isDciTarget.value && !!perfData.value,
-        ...MODERATE_TIER,
-      }
-    }),
-  ),
-})
-
-const historyByDciId = computed(() => {
-  const map = new Map()
-  dcis.value.forEach((dci, i) => {
-    map.set(dci.id, historyQueries.value[i])
-  })
-  return map
-})
-
-const anyHistoryFetching = computed(() => historyQueries.value.some((q) => q.isFetching))
 
 function buildChartSlots(dciList) {
   const groups = new Map()
@@ -113,6 +81,46 @@ function buildChartSlots(dciList) {
 }
 
 const chartGroups = computed(() => buildChartSlots(dcis.value))
+
+/** @param {object} cfg - a chartConfig: timeRange in timeUnits (0 minutes, 1 hours, 2 days) */
+function perfRangeSeconds(cfg) {
+  const multipliers = { 0: 60, 1: 3600, 2: 86400 }
+  return (cfg.timeRange ?? 24) * (multipliers[cfg.timeUnits ?? 1] ?? 3600)
+}
+
+// PerfTabGraph.java reads every DCI of a group over the group's one window.
+const slotDcis = computed(() =>
+  chartGroups.value.flatMap((slot) =>
+    slot.dcis.map((dci) => ({ dci, seconds: perfRangeSeconds(slot.chartConfig) })),
+  ),
+)
+
+const historyQueries = useQueries({
+  queries: computed(() =>
+    slotDcis.value.map(({ dci, seconds }) => ({
+      ...dciHistoryQuery(objectId.value, dci.id, { timeRangeSeconds: seconds }),
+      enabled: isDciTarget.value && !!perfData.value,
+    })),
+  ),
+})
+
+const historyByDciId = computed(() => {
+  const map = new Map()
+  slotDcis.value.forEach(({ dci }, i) => {
+    map.set(dci.id, historyQueries.value[i])
+  })
+  return map
+})
+
+const anyHistoryFetching = computed(() => historyQueries.value.some((q) => q.isFetching))
+
+/** The window ends when its data arrived: the queries resolve "now" when they run. */
+function slotWindow(slot) {
+  const to =
+    Math.max(0, ...slot.dcis.map((dci) => historyByDciId.value.get(dci.id)?.dataUpdatedAt || 0)) ||
+    Date.now()
+  return { from: to - perfRangeSeconds(slot.chartConfig) * 1000, to }
+}
 
 const MAX_ELIGIBLE_SHOWN = 6
 
@@ -181,8 +189,7 @@ function chartTargetFor(chart) {
 
 /** The card stores a free-form value+unit, so the nearest preset stands in. */
 function perfPresetFor(cfg) {
-  const multipliers = { 0: 60, 1: 3600, 2: 86400 }
-  const seconds = (cfg.timeRange ?? 24) * (multipliers[cfg.timeUnits ?? 1] ?? 3600)
+  const seconds = perfRangeSeconds(cfg)
   return CHART_TIME_PRESETS.filter((p) => p.seconds).reduce((best, p) =>
     Math.abs(p.seconds - seconds) < Math.abs(best.seconds - seconds) ? p : best,
   ).id
@@ -199,6 +206,7 @@ const chartsWithData = computed(() =>
   chartGroups.value.map((slot) => ({
     ...slot,
     isLoading: slot.dcis.some((dci) => historyByDciId.value.get(dci.id)?.isLoading),
+    timeWindow: slotWindow(slot),
     series: slot.dcis.map((dci) => {
       const query = historyByDciId.value.get(dci.id)
       const cfg = dci.chartConfig
@@ -305,6 +313,7 @@ const chartsWithData = computed(() =>
         :series="chart.series"
         :chart-config="chart.chartConfig"
         :loading="chart.isLoading"
+        :time-window="chart.timeWindow"
         :chart-target="chartTargetFor(chart)"
         @open-chart="router.push(chartTargetFor(chart))"
       />

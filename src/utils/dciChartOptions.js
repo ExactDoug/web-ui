@@ -43,6 +43,18 @@ function timestampOf(row) {
 }
 
 /**
+ * @param {ChartSeries['values']} [rows] - a history response's values, newest first as the
+ *   server sends them
+ * @param {boolean} [invert] - negate the values (a chart entry's "invert values")
+ * @returns {Array<[number, number]>} [ms, value], oldest first
+ */
+export function historyPoints(rows, invert = false) {
+  return (rows ?? [])
+    .map((row) => [timestampOf(row), invert ? -pointValue(row) : pointValue(row)])
+    .sort((a, b) => a[0] - b[0])
+}
+
+/**
  * @param {object} model - see utils/dciChartModel
  * @param {ChartSeries[]} series
  * @param {object} theme - snapshot from useChartTheme()
