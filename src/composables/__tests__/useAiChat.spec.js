@@ -559,6 +559,31 @@ describe('useAiChat saved chats', () => {
     expect(api.createAiChat).toHaveBeenLastCalledWith({ incidentId: 42 })
   })
 
+  it('starts a chat about an incident from an empty general one', async () => {
+    const chat = await freshChat()
+    api.createAiChat.mockResolvedValueOnce({ chatId: 1 }).mockResolvedValueOnce({ chatId: 2 })
+    await chat.start()
+
+    chat.newChat({ incidentId: 9 })
+    await vi.waitFor(() => expect(chat.chatId.value).toBe(2))
+
+    expect(api.createAiChat).toHaveBeenLastCalledWith({ incidentId: 9 })
+    expect(chat.chatIncidentId.value).toBe(9)
+  })
+
+  it('leaves an empty chat about an incident for a general one', async () => {
+    const { useAiChat, incidentChatKey } = await freshModule()
+    const chat = useAiChat(incidentChatKey(42), { incidentId: 42 })
+    api.createAiChat.mockResolvedValueOnce({ chatId: 1 }).mockResolvedValueOnce({ chatId: 2 })
+    await chat.start()
+
+    chat.newChat({ incidentId: null })
+    await vi.waitFor(() => expect(chat.chatId.value).toBe(2))
+
+    expect(api.createAiChat).toHaveBeenLastCalledWith({})
+    expect(chat.chatIncidentId.value).toBeNull()
+  })
+
   it('says so when an opened chat no longer exists, and starts a new one', async () => {
     const chat = await freshChat()
     api.getAiChat.mockRejectedValue(Object.assign(new Error('Chat not found'), { status: 404 }))

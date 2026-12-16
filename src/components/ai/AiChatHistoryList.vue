@@ -26,6 +26,8 @@ const props = defineProps({
   currentChatId: { type: Number, default: null },
   /** Only the chats bound to this incident, as in legacy's incident chat. */
   incidentId: { type: Number, default: null },
+  /** Where the incident chip's remove goes: the same view with every chat listed. */
+  allChatsTarget: { type: [Object, String], default: null },
   /** Rows link to the chat in the AI perspective. Without, the menu offers that instead. */
   links: { type: Boolean, default: false },
 })
@@ -76,8 +78,9 @@ const emptyMessage = computed(() => {
   return 'No saved chats yet. A chat is saved after its first answer.'
 })
 
+/** The list keeps its incident; a chat bound to one shows that in its own banner. */
 function chatTarget(chat) {
-  return aiTarget('chat', { chatId: chat.id, incidentId: chat.incidentId })
+  return aiTarget('chat', { chatId: chat.id, incidentId: props.incidentId })
 }
 
 function ageTooltip(chat) {
@@ -170,6 +173,20 @@ function confirmDelete(chat) {
   <div class="ai-chat-history">
     <div class="history-filter">
       <SmartFilterInput v-model="filterState" placeholder="Filter chats..." size="small" />
+      <div v-if="incidentId != null" class="history-scope">
+        <span class="history-scope-chip">
+          Incident #{{ incidentId }}
+          <AppLink
+            v-if="allChatsTarget"
+            v-tooltip.bottom="'Show all chats'"
+            :to="allChatsTarget"
+            class="history-scope-remove"
+            aria-label="Show all chats"
+          >
+            <i class="pi pi-times" aria-hidden="true" />
+          </AppLink>
+        </span>
+      </div>
     </div>
 
     <div class="history-list">
@@ -202,7 +219,9 @@ function confirmDelete(chat) {
             >
               <i v-if="chat.pinned" class="pi pi-thumbtack history-pin" aria-label="Pinned" />
               <EllipsisText class="history-title" :text="chat.title" />
-              <span v-if="chat.incidentId" class="history-incident">#{{ chat.incidentId }}</span>
+              <span v-if="chat.incidentId && incidentId == null" class="history-incident"
+                >#{{ chat.incidentId }}</span
+              >
               <span v-tooltip.bottom="ageTooltip(chat)" class="history-age">{{
                 formatAgeCompact(chat.lastUpdated, now)
               }}</span>
@@ -217,7 +236,9 @@ function confirmDelete(chat) {
             >
               <i v-if="chat.pinned" class="pi pi-thumbtack history-pin" aria-label="Pinned" />
               <EllipsisText class="history-title" :text="chat.title" />
-              <span v-if="chat.incidentId" class="history-incident">#{{ chat.incidentId }}</span>
+              <span v-if="chat.incidentId && incidentId == null" class="history-incident"
+                >#{{ chat.incidentId }}</span
+              >
               <span v-tooltip.bottom="ageTooltip(chat)" class="history-age">{{
                 formatAgeCompact(chat.lastUpdated, now)
               }}</span>
@@ -255,6 +276,45 @@ function confirmDelete(chat) {
   padding: 0.5rem;
   border-bottom: 1px solid var(--p-surface-border);
   flex-shrink: 0;
+}
+
+.history-scope {
+  display: flex;
+  margin-top: 0.5rem;
+}
+
+/* As the chips of SmartFilterInput. */
+.history-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.25rem 0.125rem 0.5rem;
+  background: var(--p-primary-color);
+  color: var(--p-primary-contrast-color, #fff);
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.history-scope-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 50%;
+  opacity: 0.75;
+  transition: opacity 0.1s;
+}
+
+.history-scope-remove:hover,
+.history-scope-remove:focus-visible {
+  opacity: 1;
+}
+
+.history-scope-remove .pi {
+  font-size: 0.5625rem;
 }
 
 .history-list {

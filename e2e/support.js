@@ -37,7 +37,13 @@ export async function grantAiRight(page) {
     )
   }, String(USE_AI_ASSISTANT))
   await page.route('**/api/v1/status', async (route) => {
-    const response = await route.fetch()
+    let response
+    try {
+      response = await route.fetch()
+    } catch {
+      // The test ended with a status poll in flight.
+      return
+    }
     // Text, not JSON: the rights exceed what a JSON number keeps exactly.
     const body = (await response.text()).replace(
       /("systemAccessRights"\s*:\s*)"?(\d+)"?/,

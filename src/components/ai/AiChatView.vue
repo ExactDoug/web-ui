@@ -1,8 +1,9 @@
 <script setup>
 /**
  * The AI perspective's full-screen chat (legacy `AiAssistantChatView`), with the saved chats
- * beside it. With an incident it is legacy's "Discuss with AI" chat: new chats are bound to the
- * incident and the list shows that incident's chats. The open saved chat is in the URL.
+ * beside it. With an incident (legacy "Discuss with AI") the list shows that incident's chats and
+ * the first chat is about it. New chat always starts a general chat; the banner of a chat about
+ * an incident starts another one about it. The open saved chat is in the URL.
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -20,7 +21,7 @@ import { prefs } from '@/utils/appStorage'
 import { aiTarget, incidentTarget } from '@/utils/routeTargets'
 
 const props = defineProps({
-  /** Bind new chats to this incident. The host keys the component by it. */
+  /** List this incident's chats, and bind the first chat to it. The host keys the component by it. */
   incidentId: { type: Number, default: null },
   /** The saved chat the URL names. */
   chatId: { type: Number, default: null },
@@ -118,11 +119,32 @@ function handlePicked() {
 
 const composerRef = ref(null)
 
+/** A general chat: from an incident's list, in the general one. */
 function startNewChat() {
-  if (historySupported.value) chat.newChat()
+  const general = props.incidentId != null ? useAiChat(PERSPECTIVE_CHAT) : chat
+  if (historySupported.value) general.newChat({ incidentId: null })
+  else general.clearMessages()
+  if (general !== chat) {
+    router.push(aiTarget('chat'))
+    return
+  }
+  composerRef.value?.focus()
+}
+
+const newChatDisabled = computed(
+  () => boundIncidentId.value == null && !hasConversation.value && !isThinking.value,
+)
+
+function startIncidentChat() {
+  if (historySupported.value) chat.newChat({ incidentId: boundIncidentId.value })
   else chat.clearMessages()
   composerRef.value?.focus()
 }
+
+/** All chats, with the open one kept open when it has a question (an empty one is not saved). */
+const allChatsTarget = computed(() =>
+  aiTarget('chat', { chatId: hasConversation.value ? openChatId.value : null }),
+)
 
 onMounted(() => {
   chat.start()
@@ -152,7 +174,7 @@ onMounted(() => {
           severity="secondary"
           size="small"
           aria-label="New chat"
-          :disabled="!hasConversation && !isThinking"
+          :disabled="newChatDisabled"
           @click="startNewChat"
         />
         <Button
@@ -179,12 +201,13 @@ onMounted(() => {
           links
           :current-chat-id="openChatId"
           :incident-id="incidentId"
+          :all-chats-target="allChatsTarget"
           @open="handlePicked"
         />
       </aside>
 
       <div class="ai-chat-main">
-        <!-- What an incident-bound chat is about, and the way back to the general one. -->
+        <!-- What an incident-bound chat is about, and another chat about it. -->
         <div v-if="boundIncidentId != null" class="ai-chat-binding">
           <i class="pi pi-link" />
           <span class="ai-chat-binding-text">
@@ -192,9 +215,15 @@ onMounted(() => {
             <AppLink :to="incidentTarget(boundIncidentId)">incident #{{ boundIncidentId }}</AppLink
             ><template v-if="incident?.title">: {{ incident.title }}</template>
           </span>
-          <AppLink v-if="incidentId != null" :to="aiTarget('chat')" class="ai-chat-binding-back"
-            >General chat</AppLink
-          >
+          <Button
+            label="New chat about this incident"
+            icon="pi pi-plus"
+            text
+            size="small"
+            class="ai-chat-binding-new"
+            :disabled="!hasConversation && !isThinking"
+            @click="startIncidentChat"
+          />
         </div>
 
         <AiChatTranscript
@@ -287,8 +316,9 @@ onMounted(() => {
   white-space: nowrap;
 }
 
-.ai-chat-binding-back {
+.ai-chat-binding-new {
   flex-shrink: 0;
+  margin: -0.25rem 0;
 }
 
 .ai-chat-view-composer {

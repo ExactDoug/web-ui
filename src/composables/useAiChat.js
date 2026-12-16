@@ -399,8 +399,8 @@ function createSlot({ incidentId = null } = {}) {
     releaseIfUnused(previous)
   }
 
-  function startFresh(errorMessage = null) {
-    const fresh = createConversation({ incidentId })
+  function startFresh(errorMessage = null, boundTo = incidentId) {
+    const fresh = createConversation({ incidentId: boundTo })
     show(fresh)
     fresh.start()
     if (errorMessage) fresh.error.value = errorMessage
@@ -425,14 +425,19 @@ function createSlot({ incidentId = null } = {}) {
     }
   }
 
-  /** The open chat stays in the saved list; nothing happens before its first question. */
-  function newChat() {
+  /**
+   * The open chat stays in the saved list; an empty one about the same incident is kept.
+   *
+   * @param {{ incidentId?: number|null }} [options] - the new chat's incident; this slot's by default
+   */
+  function newChat({ incidentId: boundTo = incidentId } = {}) {
     const current = conversation.value
-    if (!current.hasConversation.value && !current.isThinking.value) {
+    const empty = !current.hasConversation.value && !current.isThinking.value
+    if (empty && current.incidentId.value === boundTo) {
       current.error.value = null
       return
     }
-    startFresh()
+    startFresh(null, boundTo)
   }
 
   /** Sign-out: a fresh conversation, not started. */
@@ -470,7 +475,10 @@ function createSlot({ incidentId = null } = {}) {
     stopPolling: () => conversation.value.stopPolling(),
     openChat,
     newChat,
-    /** @param {string|null} [errorMessage] - shown in the new chat */
+    /**
+     * @param {string|null} [errorMessage] - shown in the new chat
+     * @param {number|null} [boundTo] - the new chat's incident; this slot's by default
+     */
     startFresh,
     reset,
   }

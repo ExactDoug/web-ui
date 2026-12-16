@@ -15,7 +15,8 @@ const historyRow = (scope, title) => scope.locator('.history-row', { hasText: ti
 const transcript = (page) => page.locator('.ai-chat-view .ai-messages')
 const header = (page) => page.locator('.ai-chat-view .section-header')
 // The closed drawer has buttons of the same names.
-const viewButton = (page, name) => page.getByRole('main').getByRole('button', { name })
+const viewButton = (page, name) =>
+  page.getByRole('main').getByRole('button', { name, exact: true })
 
 async function ask(page, text) {
   const input = page.locator('.ai-chat-view textarea')
@@ -80,10 +81,58 @@ test('a new chat is saved after its first answer, then renamed, pinned and delet
   await expect(transcript(page)).not.toContainText(prompt)
 })
 
-test("an incident's chat lists only that incident's chats", async ({ page }) => {
+const banner = (page) => page.locator('.ai-chat-binding')
+
+test("an incident's list shows its chats under a chip; New chat leaves for a general chat", async ({
+  page,
+}) => {
   await page.goto('/ai/chat?incident=12')
 
+  await expect(history(page).locator('.history-scope-chip')).toHaveText('Incident #12')
   await expect(history(page).locator('.history-title')).toHaveText(['Disk space alert on db-02'])
+  await expect(history(page).locator('.history-incident')).toHaveCount(0)
+
+  await viewButton(page, 'New chat').click()
+
+  await expect(page).toHaveURL(/\/ai\/chat$/)
+  await expect(history(page).locator('.history-scope-chip')).toHaveCount(0)
+  await expect(banner(page)).toHaveCount(0)
+  await expect(historyRow(history(page), 'Core switch uplink flapping')).toBeVisible()
+})
+
+test("the incident chip's remove lists all chats and keeps the open one", async ({ page }) => {
+  await page.goto('/ai/chat?incident=12&chat=102')
+  await expect(transcript(page)).toContainText('replication slot')
+
+  await history(page).getByRole('link', { name: 'Show all chats' }).click()
+
+  await expect(page).toHaveURL(/\/ai\/chat\?chat=102$/)
+  await expect(transcript(page)).toContainText('replication slot')
+  await expect(banner(page)).toContainText('incident #12')
+  await expect(historyRow(history(page), 'Core switch uplink flapping')).toBeVisible()
+})
+
+test('a chat about an incident opens in the general list and starts another one about it', async ({
+  page,
+}) => {
+  await page.goto('/ai/chat')
+  const row = historyRow(history(page), 'Disk space alert on db-02')
+  await expect(row.locator('.history-incident')).toHaveText('#12')
+  await expect(row.locator('a')).toHaveAttribute('href', /\/ai\/chat\?chat=102$/)
+
+  await row.locator('a').click()
+  await expect(banner(page)).toContainText('incident #12')
+  await expect(historyRow(history(page), 'Core switch uplink flapping')).toBeVisible()
+
+  await banner(page).getByRole('button', { name: 'New chat about this incident' }).click()
+
+  await expect(page).toHaveURL(/\/ai\/chat$/)
+  await expect(transcript(page)).not.toContainText('replication slot')
+  await expect(banner(page)).toContainText('incident #12')
+  await expect(page.locator('.ai-chat-view textarea')).toHaveAttribute(
+    'placeholder',
+    'Ask about this incident...',
+  )
 })
 
 test('the drawer opens a saved chat in place, and hands it to the AI perspective', async ({

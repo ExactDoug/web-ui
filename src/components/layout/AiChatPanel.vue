@@ -18,7 +18,6 @@ const { isAiChatOpen } = useLayout()
 const chat = useAiChat()
 const {
   chatId,
-  chatIncidentId,
   messages,
   isThinking,
   isLoading,
@@ -58,9 +57,7 @@ function startNewChat() {
 
 /** The chat in the AI perspective; the panel closes, the conversation goes on there. */
 const perspectiveTarget = computed(() =>
-  chatId.value != null
-    ? aiTarget('chat', { chatId: chatId.value, incidentId: chatIncidentId.value })
-    : null,
+  chatId.value != null ? aiTarget('chat', { chatId: chatId.value }) : null,
 )
 
 const panelWidth = ref(520)

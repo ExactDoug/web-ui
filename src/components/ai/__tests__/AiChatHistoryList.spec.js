@@ -132,20 +132,38 @@ describe('AiChatHistoryList', () => {
     expect(titles(wrapper)).toEqual(['Uplink on core-sw-1'])
   })
 
-  it('links rows to the chat in the AI perspective, the incident with it', async () => {
+  it('links rows to the chat alone, an incident tag on a chat about one', async () => {
     chats.value = [chat(5, { incidentId: 42 })]
     const wrapper = mountList({ links: true, currentChatId: 5 })
     const link = wrapper.find('a.history-row-main')
 
-    expect(link.attributes('href')).toBe('/ai/chat?incident=42&chat=5')
+    expect(link.attributes('href')).toBe('/ai/chat?chat=5')
     expect(link.attributes('aria-current')).toBe('true')
+    expect(wrapper.find('.history-incident').text()).toBe('#42')
+    expect(wrapper.find('.history-scope').exists()).toBe(false)
     await link.trigger('click', { button: 0 })
     expect(routerPush).toHaveBeenCalledWith({
       name: 'ai',
       params: { tab: 'chat' },
-      query: { incident: '42', chat: '5' },
+      query: { chat: '5' },
     })
     expect(wrapper.emitted('open')[0][0].id).toBe(5)
+  })
+
+  it("keeps an incident's list on its incident, shown as a chip that lists all chats", () => {
+    chats.value = [chat(5, { incidentId: 42 })]
+    const wrapper = mountList({
+      links: true,
+      incidentId: 42,
+      allChatsTarget: { name: 'ai', params: { tab: 'chat' }, query: { chat: '5' } },
+    })
+
+    expect(wrapper.find('a.history-row-main').attributes('href')).toBe(
+      '/ai/chat?incident=42&chat=5',
+    )
+    expect(wrapper.find('.history-incident').exists()).toBe(false)
+    expect(wrapper.find('.history-scope-chip').text()).toBe('Incident #42')
+    expect(wrapper.find('a[aria-label="Show all chats"]').attributes('href')).toBe('/ai/chat?chat=5')
   })
 
   it('opens a chat in place from the drawer', async () => {

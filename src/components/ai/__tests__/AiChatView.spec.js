@@ -5,8 +5,11 @@ import PrimeVue from 'primevue/config'
 import Tooltip from 'primevue/tooltip'
 import AiChatView from '../AiChatView.vue'
 
-const { routerReplace } = vi.hoisted(() => ({ routerReplace: vi.fn() }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ replace: routerReplace, push: vi.fn() }) }))
+const { routerReplace, routerPush } = vi.hoisted(() => ({
+  routerReplace: vi.fn(),
+  routerPush: vi.fn(),
+}))
+vi.mock('vue-router', () => ({ useRouter: () => ({ replace: routerReplace, push: routerPush }) }))
 // The router singleton cannot be constructed against the mocked vue-router.
 vi.mock('@/router', () => ({ default: { resolve: () => ({ href: '/' }), push: vi.fn() } }))
 
@@ -32,12 +35,14 @@ const chat = {
   clearMessages: vi.fn(),
 }
 const usedKeys = []
+/** Slots other than the one under test, by key. */
+const otherSlots = new Map()
 vi.mock('@/composables/useAiChat', () => ({
   PERSPECTIVE_CHAT: 'perspective',
   incidentChatKey: (id) => `incident:${id}`,
   useAiChat: (key) => {
     usedKeys.push(key)
-    return chat
+    return otherSlots.get(key) ?? chat
   },
 }))
 
@@ -53,7 +58,7 @@ vi.mock('@/composables/useWidthSteps', () => ({ useWidthSteps: () => ({ isMedium
 
 const AiChatHistoryList = {
   name: 'AiChatHistoryList',
-  props: { currentChatId: Number, incidentId: Number, links: Boolean },
+  props: { currentChatId: Number, incidentId: Number, links: Boolean, allChatsTarget: Object },
   emits: ['open'],
   template: '<div class="history-stub" />',
 }
@@ -82,7 +87,9 @@ const history = (wrapper) => wrapper.findComponent(AiChatHistoryList)
 beforeEach(() => {
   localStorage.clear()
   routerReplace.mockClear()
+  routerPush.mockClear()
   usedKeys.length = 0
+  otherSlots.clear()
   chat.chatId.value = null
   chat.chatIncidentId.value = null
   chat.chatTitle.value = null
@@ -216,11 +223,57 @@ describe('AiChatView history', () => {
     const wrapper = mountView()
 
     await button(wrapper, 'New chat').trigger('click')
-    expect(chat.newChat).toHaveBeenCalledTimes(1)
+    expect(chat.newChat).toHaveBeenCalledWith({ incidentId: null })
+    expect(routerPush).not.toHaveBeenCalled()
 
     historySupported.value = false
     await wrapper.vm.$nextTick()
     await button(wrapper, 'New chat').trigger('click')
     expect(chat.clearMessages).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves an incident\'s list for a new general chat on New chat', async () => {
+    const general = { newChat: vi.fn(), clearMessages: vi.fn() }
+    const wrapper = mountView({ incidentId: 42 })
+    otherSlots.set('perspective', general)
+
+    await button(wrapper, 'New chat').trigger('click')
+
+    expect(general.newChat).toHaveBeenCalledWith({ incidentId: null })
+    expect(chat.newChat).not.toHaveBeenCalled()
+    expect(routerPush).toHaveBeenCalledWith({ name: 'ai', params: { tab: 'chat' } })
+  })
+
+  it('offers New chat in an empty chat about an incident', () => {
+    chat.chatIncidentId.value = 5
+
+    expect(button(mountView(), 'New chat').attributes('disabled')).toBeUndefined()
+  })
+
+  it('starts another chat about the incident from its banner', async () => {
+    chat.chatIncidentId.value = 5
+    chat.hasConversation.value = true
+    const wrapper = mountView()
+    const banner = wrapper.find('.ai-chat-binding')
+
+    expect(banner.text()).not.toContain('General chat')
+    await banner.find('button').trigger('click')
+
+    expect(banner.find('button').text()).toBe('New chat about this incident')
+    expect(chat.newChat).toHaveBeenCalledWith({ incidentId: 5 })
+  })
+
+  it('lists all chats from an incident\'s list with the open chat kept, once it has a question', async () => {
+    chat.chatId.value = 7
+    const wrapper = mountView({ incidentId: 42 })
+    expect(history(wrapper).props('allChatsTarget')).toEqual({ name: 'ai', params: { tab: 'chat' } })
+
+    chat.hasConversation.value = true
+    await wrapper.vm.$nextTick()
+    expect(history(wrapper).props('allChatsTarget')).toEqual({
+      name: 'ai',
+      params: { tab: 'chat' },
+      query: { chat: '7' },
+    })
   })
 })
