@@ -87,19 +87,22 @@ const nodeLabel = computed(() => {
       @update:model-value="emit('update', { name: $event })"
     />
     <div class="dci-row-color">
-      <ColorPicker v-model="colorValue" v-tooltip.top="isAutoColor ? 'Automatic color' : null" />
-      <span v-if="isAutoColor" class="dci-row-color-auto">auto</span>
-      <Button
+      <ColorPicker
+        v-model="colorValue"
+        v-tooltip.top="isAutoColor ? 'Automatic color' : null"
+        class="dci-row-color-swatch"
+      />
+      <span v-if="isAutoColor" class="dci-row-color-auto">Auto</span>
+      <button
         v-else
         v-tooltip.top="'Use automatic color'"
-        icon="pi pi-undo"
-        size="small"
-        text
-        rounded
-        severity="secondary"
+        type="button"
+        class="dci-row-color-reset"
         aria-label="Use automatic color"
         @click="emit('update', { color: null })"
-      />
+      >
+        <i class="pi pi-undo" aria-hidden="true" />
+      </button>
     </div>
     <Button
       icon="pi pi-times"
@@ -150,16 +153,67 @@ const nodeLabel = computed(() => {
   min-width: 0;
 }
 
+/* Drawn as an input box, so it lines up with the fields beside it; same width in both states. */
 .dci-row-color {
   display: flex;
   align-items: center;
-  gap: 0.25rem;
-  width: 4.25rem;
+  gap: 0.375rem;
+  align-self: stretch;
+  width: 4.75rem;
   flex-shrink: 0;
+  padding: 0 0.25rem 0 0.3125rem;
+  border: 1px solid var(--p-inputtext-border-color);
+  border-radius: var(--p-inputtext-border-radius);
+  background: var(--p-inputtext-background);
+  transition: border-color 0.15s;
+}
+
+.dci-row-color:hover {
+  border-color: var(--p-inputtext-hover-border-color);
+}
+
+.dci-row-color:focus-within {
+  border-color: var(--p-inputtext-focus-border-color);
+}
+
+.dci-row-color-swatch :deep(.p-colorpicker-preview) {
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 1px solid var(--p-surface-border);
+  border-radius: calc(var(--p-inputtext-border-radius) - 2px);
+  cursor: pointer;
 }
 
 .dci-row-color-auto {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   color: var(--p-text-muted-color);
+}
+
+.dci-row-color-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--p-inputtext-border-radius);
+  background: transparent;
+  color: var(--p-text-muted-color);
+  cursor: pointer;
+}
+
+.dci-row-color-reset:hover {
+  background: var(--p-content-hover-background);
+  color: var(--p-text-color);
+}
+
+.dci-row-color-reset:focus-visible {
+  outline: var(--p-focus-ring-width) solid var(--p-focus-ring-color);
+}
+
+.dci-row-color-reset .pi {
+  font-size: 0.75rem;
 }
 </style>

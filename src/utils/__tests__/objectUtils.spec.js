@@ -237,12 +237,12 @@ describe('withDocumentFields', () => {
 describe('getDciSeriesKind', () => {
   const rows = (...vals) => vals.map((v) => ({ value: v }))
 
-  it('classifies a 0/1 series as boolean', () => {
-    expect(getDciSeriesKind(rows('0', '1', '1', '0', '1'))).toBe('boolean')
+  it('classifies a 0/1 series as discrete', () => {
+    expect(getDciSeriesKind(rows('0', '1', '1', '0', '1'))).toBe('discrete')
   })
 
-  it('treats an all-zero series as boolean', () => {
-    expect(getDciSeriesKind(rows('0', '0', '0'))).toBe('boolean')
+  it('treats an all-zero series as discrete', () => {
+    expect(getDciSeriesKind(rows('0', '0', '0'))).toBe('discrete')
   })
 
   it('classifies a small set of distinct integers as discrete', () => {
@@ -267,7 +267,7 @@ describe('getDciSeriesKind', () => {
   })
 
   it('reads aggregated rows via avg when value is absent', () => {
-    expect(getDciSeriesKind([{ avg: 0 }, { avg: 1 }, { avg: 1 }])).toBe('boolean')
+    expect(getDciSeriesKind([{ avg: 0 }, { avg: 1 }, { avg: 1 }])).toBe('discrete')
   })
 })
 

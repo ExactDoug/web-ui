@@ -22,18 +22,12 @@ const props = defineProps({
 
 const theme = useChartTheme()
 
-function boolLabel(v) {
-  return v === 1 ? 'Yes' : v === 0 ? 'No' : ''
-}
-
 const chartOption = computed(() => {
   const values = props.historyData?.values ?? []
   const unit = props.historyData?.unitName ?? ''
 
-  const kind = getDciSeriesKind(values)
   const points = historyPoints(values)
-  const isBoolean = kind === 'boolean'
-  const isStep = kind === 'boolean' || kind === 'discrete'
+  const isStep = getDciSeriesKind(values) === 'discrete'
 
   const axis = theme.axisStyle.value
   const color = theme.seriesColor(0)
@@ -52,8 +46,8 @@ const chartOption = computed(() => {
         if (point?.value?.[1] == null) return ''
         const date = new Date(point.value[0])
         const formatted = formatDateTime(date)
-        const value = isBoolean ? boolLabel(point.value[1]) : formatWithMultiplier(point.value[1])
-        const suffix = !isBoolean && unit ? ' ' + unit : ''
+        const value = formatWithMultiplier(point.value[1])
+        const suffix = unit ? ' ' + unit : ''
         // ECharts injects this as HTML; the value comes from the device.
         return `${formatted}<br/>${escapeHtml(value)}${escapeHtml(suffix)}`
       },
@@ -62,7 +56,7 @@ const chartOption = computed(() => {
       left: 8,
       right: 16,
       // The unit is the y axis name, printed above the plot.
-      top: unit && !isBoolean ? 28 : 12,
+      top: unit ? 28 : 12,
       bottom: 8,
       containLabel: true,
     },
@@ -77,18 +71,10 @@ const chartOption = computed(() => {
       ...axis,
       axisLine: { show: false },
       axisTick: { show: false },
-      ...(isBoolean
-        ? {
-            min: 0,
-            max: 1,
-            interval: 1,
-            axisLabel: { ...axis.axisLabel, formatter: boolLabel },
-          }
-        : {
-            name: unit || undefined,
-            nameTextStyle: { fontSize: 11, color: axis.axisLabel.color },
-            axisLabel: { ...axis.axisLabel, formatter: formatWithMultiplier },
-          }),
+      ...(isStep ? { minInterval: 1 } : {}),
+      name: unit || undefined,
+      nameTextStyle: { fontSize: 11, color: axis.axisLabel.color },
+      axisLabel: { ...axis.axisLabel, formatter: formatWithMultiplier },
     },
     dataZoom: [{ type: 'inside', start: 0, end: 100 }],
     series: [

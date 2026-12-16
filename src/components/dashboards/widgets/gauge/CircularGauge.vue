@@ -12,8 +12,9 @@ const props = defineProps({
 const RADIUS = 42
 const INSIDE_NAME_CHARS = 18
 
-// Sized in viewBox units, so the text scales with the ring; a long value gets a smaller font.
-const valueFontSize = computed(() => Math.min(20, 110 / Math.max(1, props.cell.text.length)))
+// Sized in viewBox units, so the text scales with the ring. Legacy draws every value at the size
+// that fits 8 digits (about 16 here); only a longer value gets a smaller font.
+const valueFontSize = computed(() => Math.min(16, 110 / Math.max(1, props.cell.text.length)))
 
 const insideName = computed(() => {
   const name = props.cell.name ?? ''

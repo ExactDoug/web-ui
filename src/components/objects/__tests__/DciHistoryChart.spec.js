@@ -37,17 +37,20 @@ describe('DciHistoryChart', () => {
     expect(option.yAxis.name).toBe('b/s')
   })
 
-  it('labels a boolean series Yes and No', () => {
+  it('draws a 0/1 series as plain numbers on a step line with whole ticks', () => {
     const option = optionFor(
       [
         { timestamp: '2026-10-26T10:00:00Z', value: '0' },
         { timestamp: '2026-10-26T10:01:00Z', value: '1' },
       ],
-      '',
+      'errors',
     )
 
-    expect(option.yAxis.axisLabel.formatter(1)).toBe('Yes')
-    expect(option.yAxis.axisLabel.formatter(0)).toBe('No')
+    expect(option.series[0].step).toBe('end')
+    expect(option.yAxis.minInterval).toBe(1)
+    expect(option.yAxis.axisLabel.formatter(1)).toBe('1')
+    expect(option.yAxis.name).toBe('errors')
+    expect(option.tooltip.formatter([{ value: [0, 0] }])).toContain('0 errors')
   })
 
   it('draws the newest-first history oldest first, over the whole window', () => {

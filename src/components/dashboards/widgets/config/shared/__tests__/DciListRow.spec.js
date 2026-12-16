@@ -28,7 +28,7 @@ describe('DciListRow color', () => {
   it('shows the palette color the chart will use, marked automatic, for no color', () => {
     const wrapper = mountRow({ color: null })
     expect(picker(wrapper).props('modelValue')).toBe('3b82f6')
-    expect(wrapper.find('.dci-row-color-auto').text()).toBe('auto')
+    expect(wrapper.find('.dci-row-color-auto').text()).toBe('Auto')
     expect(wrapper.find('[aria-label="Use automatic color"]').exists()).toBe(false)
   })
 
