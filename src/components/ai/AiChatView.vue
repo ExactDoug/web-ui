@@ -1,31 +1,47 @@
 <script setup>
 /**
- * The AI perspective's full-screen chat (legacy `AiAssistantChatView`), a server-side chat of its
- * own. With an incident it is legacy's "Discuss with AI" chat, bound at creation, one per
- * incident. Chats live in `useAiChat`'s registry, so coming back finds the conversation as left.
+ * The AI perspective's full-screen chat (legacy `AiAssistantChatView`), with the saved chats
+ * beside it. With an incident it is legacy's "Discuss with AI" chat: new chats are bound to the
+ * incident and the list shows that incident's chats. The open saved chat is in the URL.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import AppLink from '@/components/common/AppLink.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import AiChatTranscript from '@/components/ai/AiChatTranscript.vue'
 import AiChatComposer from '@/components/ai/AiChatComposer.vue'
+import AiChatHistoryList from '@/components/ai/AiChatHistoryList.vue'
 import { PERSPECTIVE_CHAT, incidentChatKey, useAiChat } from '@/composables/useAiChat'
+import { useWidthSteps } from '@/composables/useWidthSteps'
+import { useAiChats } from '@/queries/useAiQueries'
 import { useIncident } from '@/queries/useIncidentQueries'
+import { prefs } from '@/utils/appStorage'
 import { aiTarget, incidentTarget } from '@/utils/routeTargets'
 
 const props = defineProps({
-  /** Bind the chat to this incident. The host keys the component by it. */
+  /** Bind new chats to this incident. The host keys the component by it. */
   incidentId: { type: Number, default: null },
+  /** The saved chat the URL names. */
+  chatId: { type: Number, default: null },
 })
+
+const HISTORY_OPEN_FIELD = 'aiChatHistoryOpen'
+
+const router = useRouter()
 
 const chat = useAiChat(
   props.incidentId != null ? incidentChatKey(props.incidentId) : PERSPECTIVE_CHAT,
   { incidentId: props.incidentId },
 )
 const {
+  chatId: openChatId,
+  chatIncidentId,
+  chatTitle,
+  isSaved,
   messages,
   isThinking,
+  isLoading,
   pendingQuestion,
   currentTool,
   contextUsage,
@@ -33,17 +49,80 @@ const {
   hasConversation,
   sendMessage,
   answerQuestion,
-  clearMessages,
   exportChat,
 } = chat
 
-const { data: incident } = useIncident(() => props.incidentId)
+const { data: savedChats, supported: historySupported } = useAiChats()
 
-const title = computed(() =>
-  props.incidentId != null ? `AI Assistant - Incident #${props.incidentId}` : 'AI Assistant',
+// The incident the open chat is about: a chat keeps the one it was created with.
+const boundIncidentId = computed(() => chatIncidentId.value ?? props.incidentId)
+const { data: incident } = useIncident(() => boundIncidentId.value)
+
+/** The list has the current title (generated, renamed); the chat has it as it was opened. */
+const savedTitle = computed(() => {
+  if (!isSaved.value || openChatId.value == null) return null
+  return savedChats.value?.find((c) => c.id === openChatId.value)?.title || chatTitle.value
+})
+
+const title = computed(() => {
+  const base =
+    boundIncidentId.value != null ? `AI Assistant - Incident #${boundIncidentId.value}` : 'AI Assistant'
+  return savedTitle.value ? `${base}: ${savedTitle.value}` : base
+})
+
+// URL -> chat: a link or back/forward names a saved chat.
+watch(
+  () => props.chatId,
+  (id) => {
+    if (id != null && id !== openChatId.value) chat.openChat(id)
+  },
+  { immediate: true },
 )
 
+// Chat -> URL, so a reload or a copied link opens the same chat. A new chat gets its id there
+// once it is saved (its first answer); before that the server would not find it. A server that
+// keeps no chats could never open the id again.
+watch(
+  [openChatId, isSaved, historySupported],
+  ([id, saved, supported]) => {
+    const wanted = supported && id != null && (saved || id === props.chatId) ? id : null
+    if (wanted !== props.chatId) {
+      router.replace(aiTarget('chat', { incidentId: props.incidentId, chatId: wanted }))
+    }
+  },
+  { immediate: true },
+)
+
+// History: beside the chat, open by default as in legacy. Below 48rem of this view it covers
+// the chat instead, closed until asked for and again after a pick.
+const rootRef = ref(null)
+const { isMedium } = useWidthSteps(rootRef)
+const historyOpen = ref(prefs.get(HISTORY_OPEN_FIELD, true))
+const overlayOpen = ref(false)
+const historyShown = computed(
+  () => historySupported.value && (isMedium.value ? overlayOpen.value : historyOpen.value),
+)
+
+function toggleHistory() {
+  if (isMedium.value) {
+    overlayOpen.value = !overlayOpen.value
+    return
+  }
+  historyOpen.value = !historyOpen.value
+  prefs.set(HISTORY_OPEN_FIELD, historyOpen.value)
+}
+
+function handlePicked() {
+  overlayOpen.value = false
+}
+
 const composerRef = ref(null)
+
+function startNewChat() {
+  if (historySupported.value) chat.newChat()
+  else chat.clearMessages()
+  composerRef.value?.focus()
+}
 
 onMounted(() => {
   chat.start()
@@ -52,9 +131,30 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="ai-chat-view">
+  <div ref="rootRef" class="ai-chat-view">
     <SectionHeader :title="title" icon="pi pi-sparkles">
       <template #actions>
+        <Button
+          v-if="historySupported"
+          v-tooltip.bottom="historyShown ? 'Hide chat history' : 'Show chat history'"
+          icon="pi pi-history"
+          text
+          :severity="historyShown ? undefined : 'secondary'"
+          size="small"
+          aria-label="Chat history"
+          :aria-pressed="historyShown"
+          @click="toggleHistory"
+        />
+        <Button
+          v-tooltip.bottom="'New chat'"
+          icon="pi pi-plus"
+          text
+          severity="secondary"
+          size="small"
+          aria-label="New chat"
+          :disabled="!hasConversation && !isThinking"
+          @click="startNewChat"
+        />
         <Button
           v-tooltip.bottom="'Export chat'"
           icon="pi pi-download"
@@ -65,47 +165,58 @@ onMounted(() => {
           :disabled="!hasConversation"
           @click="exportChat(title)"
         />
-        <Button
-          v-tooltip.bottom="'Clear chat'"
-          icon="pi pi-trash"
-          text
-          severity="secondary"
-          size="small"
-          aria-label="Clear chat"
-          :disabled="!hasConversation && !isThinking"
-          @click="clearMessages"
-        />
       </template>
     </SectionHeader>
 
-    <!-- What an incident-bound chat is about, and the way back to the general one. -->
-    <div v-if="incidentId != null" class="ai-chat-binding">
-      <i class="pi pi-link" />
-      <span class="ai-chat-binding-text">
-        Discussing
-        <AppLink :to="incidentTarget(incidentId)">incident #{{ incidentId }}</AppLink
-        ><template v-if="incident?.title">: {{ incident.title }}</template>
-      </span>
-      <AppLink :to="aiTarget('chat')" class="ai-chat-binding-back">General chat</AppLink>
-    </div>
+    <div class="ai-chat-body">
+      <aside
+        v-if="historyShown"
+        class="ai-chat-history-pane"
+        :class="{ 'is-overlay': isMedium }"
+        aria-label="Chat history"
+      >
+        <AiChatHistoryList
+          links
+          :current-chat-id="openChatId"
+          :incident-id="incidentId"
+          @open="handlePicked"
+        />
+      </aside>
 
-    <AiChatTranscript
-      :messages="messages"
-      :is-thinking="isThinking"
-      :pending-question="pendingQuestion"
-      :current-tool="currentTool"
-      :error="error"
-      @answer="answerQuestion"
-    />
+      <div class="ai-chat-main">
+        <!-- What an incident-bound chat is about, and the way back to the general one. -->
+        <div v-if="boundIncidentId != null" class="ai-chat-binding">
+          <i class="pi pi-link" />
+          <span class="ai-chat-binding-text">
+            Discussing
+            <AppLink :to="incidentTarget(boundIncidentId)">incident #{{ boundIncidentId }}</AppLink
+            ><template v-if="incident?.title">: {{ incident.title }}</template>
+          </span>
+          <AppLink v-if="incidentId != null" :to="aiTarget('chat')" class="ai-chat-binding-back"
+            >General chat</AppLink
+          >
+        </div>
 
-    <div class="ai-chat-view-composer">
-      <AiChatComposer
-        ref="composerRef"
-        :disabled="isThinking"
-        :context-usage="contextUsage"
-        :placeholder="incidentId != null ? 'Ask about this incident...' : 'Ask something...'"
-        @send="sendMessage"
-      />
+        <AiChatTranscript
+          :messages="messages"
+          :is-thinking="isThinking"
+          :pending-question="pendingQuestion"
+          :current-tool="currentTool"
+          :error="error"
+          :loading="isLoading"
+          @answer="answerQuestion"
+        />
+
+        <div class="ai-chat-view-composer">
+          <AiChatComposer
+            ref="composerRef"
+            :disabled="isThinking || isLoading"
+            :context-usage="contextUsage"
+            :placeholder="boundIncidentId != null ? 'Ask about this incident...' : 'Ask something...'"
+            @send="sendMessage"
+          />
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -119,6 +230,37 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   background: var(--p-surface-ground);
+}
+
+.ai-chat-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.ai-chat-history-pane {
+  width: 280px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--p-surface-border);
+  background: var(--p-surface-card);
+  min-height: 0;
+}
+
+.ai-chat-history-pane.is-overlay {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 2;
+  width: min(20rem, 85%);
+  box-shadow: 4px 0 16px color-mix(in srgb, #000 15%, transparent);
+}
+
+.ai-chat-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .ai-chat-binding {

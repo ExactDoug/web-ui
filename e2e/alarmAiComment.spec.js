@@ -3,9 +3,7 @@
 // On fixtures the account is given the right. On a server only the request and the dialog run:
 // saving would write to an alarm the test does not own.
 import { test, expect } from './fixtures.js'
-import { useMocks } from './support.js'
-
-const USE_AI_ASSISTANT = 1n << 53n
+import { grantAiRight, useMocks } from './support.js'
 
 const AI_COMMENT = /\/api\/v1\/alarms\/\d+\/ai-comment$/
 const COMMENTS = /\/api\/v1\/alarms\/\d+\/comments$/
@@ -22,27 +20,6 @@ const preview = (page) =>
   }) /** The header's X is a "Close" button too. */
 const footerButton = (page, name) =>
   aiDialog(page).locator('.p-dialog-footer').getByRole('button', { name, exact: true })
-
-/** Adds the right to what `/v1/status` says, which replaces the browser's copy on load. */
-async function grantAiRight(page) {
-  await page.addInitScript((bit) => {
-    const user = JSON.parse(window.localStorage.getItem('user'))
-    const rights = BigInt(user.systemAccessRights ?? 0) | BigInt(bit)
-    window.localStorage.setItem(
-      'user',
-      JSON.stringify({ ...user, systemAccessRights: `${rights}` }),
-    )
-  }, String(USE_AI_ASSISTANT))
-  await page.route('**/api/v1/status', async (route) => {
-    const response = await route.fetch()
-    // Text, not JSON: the rights exceed what a JSON number keeps exactly.
-    const body = (await response.text()).replace(
-      /("systemAccessRights"\s*:\s*)"?(\d+)"?/,
-      (_, key, value) => `${key}${BigInt(value) | USE_AI_ASSISTANT}`,
-    )
-    await route.fulfill({ response, body })
-  })
-}
 
 /** Switches the editor to Live and replaces the whole text. */
 async function replaceComment(page, text) {

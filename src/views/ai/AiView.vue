@@ -16,6 +16,7 @@ import { aiTarget } from '@/utils/routeTargets'
 /**
  *   /ai, /ai/chat            the general chat
  *   /ai/chat?incident=<id>   the chat bound to an incident ("Discuss with AI")
+ *   /ai/chat?chat=<id>       a saved chat (with `incident` when it is bound to one)
  *   /ai/observations         AI operator observations
  *   /ai/messages             what AI tasks left for this user, approval requests included
  *
@@ -69,10 +70,14 @@ watch(
   { immediate: true },
 )
 
-const incidentId = computed(() => {
-  const id = Number(route.query.incident)
+/** @param {unknown} value */
+function positiveId(value) {
+  const id = Number(value)
   return Number.isInteger(id) && id > 0 ? id : null
-})
+}
+
+const incidentId = computed(() => positiveId(route.query.incident))
+const chatId = computed(() => positiveId(route.query.chat))
 
 function targetFor(viewId) {
   return aiTarget(viewId)
@@ -112,6 +117,7 @@ function handleRefresh() {
           v-if="activeView === 'chat'"
           :key="incidentId ?? 'general'"
           :incident-id="incidentId"
+          :chat-id="chatId"
         />
         <AiObservationsTab v-else-if="activeView === 'observations'" ref="activeTabRef" />
         <AiMessagesTab v-else-if="activeView === 'messages'" ref="activeTabRef" />

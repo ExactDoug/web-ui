@@ -165,6 +165,23 @@ describe('aiTarget', () => {
       query: { incident: '42' },
     })
   })
+
+  it('names a saved chat, with the incident it is bound to', () => {
+    expect(aiTarget('chat', { chatId: 7 })).toEqual({
+      name: 'ai',
+      params: { tab: 'chat' },
+      query: { chat: '7' },
+    })
+    expect(aiTarget('chat', { chatId: 7, incidentId: 42 })).toEqual({
+      name: 'ai',
+      params: { tab: 'chat' },
+      query: { incident: '42', chat: '7' },
+    })
+    expect(aiTarget('chat', { chatId: null, incidentId: null })).toEqual({
+      name: 'ai',
+      params: { tab: 'chat' },
+    })
+  })
 })
 
 describe('perspectiveTarget', () => {

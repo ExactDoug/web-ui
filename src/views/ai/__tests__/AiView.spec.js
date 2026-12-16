@@ -32,7 +32,11 @@ vi.mock('@/composables/useAiMessageAttention', () => ({
   useAiMessageAttention: () => ({ count: messageCount }),
 }))
 
-const AiChatView = { name: 'AiChatView', props: ['incidentId'], template: '<div class="chat" />' }
+const AiChatView = {
+  name: 'AiChatView',
+  props: ['incidentId', 'chatId'],
+  template: '<div class="chat" />',
+}
 
 const ViewTabBar = {
   name: 'ViewTabBar',
@@ -102,6 +106,17 @@ describe('AiView', () => {
     const wrapper = mountView()
 
     expect(wrapper.findComponent(AiChatView).props('incidentId')).toBe(42)
+  })
+
+  it('opens the saved chat a link names, and ignores a malformed one', async () => {
+    route.params = { tab: 'chat' }
+    route.query = { chat: '7' }
+    const wrapper = mountView()
+    expect(wrapper.findComponent(AiChatView).props('chatId')).toBe(7)
+
+    route.query = { chat: 'x7' }
+    await flushPromises()
+    expect(wrapper.findComponent(AiChatView).props('chatId')).toBeNull()
   })
 
   it('says so on a server without the AI assistant', () => {

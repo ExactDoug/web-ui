@@ -7,6 +7,8 @@ import { setActivePinia, createPinia } from 'pinia'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import { SERVER_COMPONENTS } from '@/config/serverComponents'
 
+const historySupported = ref(true)
+
 // On a server with no LLM provider the chat's writes answer 503 (older servers crash), so the
 // button and panel must be absent unless the server reports the AI component.
 const serverComponents = ref([])
@@ -21,8 +23,11 @@ vi.mock('@/composables/useServerComponents', () => ({
 
 vi.mock('@/composables/useAiChat', () => ({
   useAiChat: () => ({
+    chatId: ref(null),
+    chatIncidentId: ref(null),
     messages: ref([]),
     isThinking: ref(false),
+    isLoading: ref(false),
     pendingQuestion: ref(null),
     currentTool: ref(null),
     contextUsage: ref(null),
@@ -34,6 +39,7 @@ vi.mock('@/composables/useAiChat', () => ({
     exportChat: vi.fn(),
     start: vi.fn(),
   }),
+  forgetAiChat: vi.fn(),
 }))
 
 vi.mock('vue-router', async (importOriginal) => ({
@@ -45,6 +51,7 @@ vi.mock('@/queries/useObjectQueries', () => ({ useObject: () => ({ data: ref(nul
 vi.mock('@/queries/useAiQueries', () => ({
   useSavedPrompts: () => ({ data: ref([]) }),
   useCreateSavedPrompt: () => ({ mutate: vi.fn(), isPending: ref(false) }),
+  useAiChats: () => ({ data: ref([]), supported: historySupported }),
 }))
 
 vi.mock('primevue/usetoast', () => ({

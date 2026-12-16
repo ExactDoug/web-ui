@@ -1,3 +1,4 @@
+import { computed } from 'vue'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import * as aiApi from '@/api/aiApi'
 import { MODERATE_TIER, VOLATILE_TIER } from './config'
@@ -8,6 +9,69 @@ export const aiKeys = {
   savedPrompts: () => ['ai', 'saved-prompts'],
   memory: () => ['ai', 'memory'],
   messages: () => ['ai', 'messages'],
+  chats: () => ['ai', 'chats'],
+}
+
+/** Servers before netxms 9f6c1bff89 have only `POST /v1/ai/chat`. */
+const NO_CHAT_HISTORY_STATUS = 405
+
+/**
+ * The caller's saved chats. The WebAPI does not notify chat changes, and a generated title
+ * replaces the first one seconds after the first answer, so a shown list polls.
+ *
+ * @param {{ enabled?: import('vue').MaybeRefOrGetter<boolean>, poll?: boolean }} [options]
+ */
+export function useAiChats({ enabled = true, poll = false } = {}) {
+  const query = useQuery({
+    queryKey: aiKeys.chats(),
+    queryFn: () => aiApi.listAiChats(),
+    enabled,
+    ...MODERATE_TIER,
+    refetchInterval: (query) =>
+      poll && query.state.error?.status !== NO_CHAT_HISTORY_STATUS ? 30 * 1000 : false,
+    retry: (failureCount, error) =>
+      error?.status === NO_CHAT_HISTORY_STATUS || error?.status === 403 ? false : failureCount < 2,
+  })
+  /** False on a server without saved chats; true until the list says otherwise. */
+  const supported = computed(() => query.error.value?.status !== NO_CHAT_HISTORY_STATUS)
+  return { ...query, supported }
+}
+
+/** Title or pin. The cache takes the change at once, the server's answer then replaces it. */
+export function useUpdateAiChat() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ chatId, changes }) => aiApi.updateAiChat(chatId, changes),
+    onMutate: async ({ chatId, changes }) => {
+      await queryClient.cancelQueries({ queryKey: aiKeys.chats() })
+      const previous = queryClient.getQueryData(aiKeys.chats())
+      queryClient.setQueryData(aiKeys.chats(), (list) =>
+        list?.map((chat) => (chat.id === chatId ? { ...chat, ...changes } : chat)),
+      )
+      return { previous }
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(aiKeys.chats(), (list) =>
+        list?.map((chat) => (chat.id === updated.id ? updated : chat)),
+      )
+    },
+    onError: (_error, _vars, context) => {
+      if (context?.previous) queryClient.setQueryData(aiKeys.chats(), context.previous)
+      queryClient.invalidateQueries({ queryKey: aiKeys.chats() })
+    },
+  })
+}
+
+export function useDeleteAiChat() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ chatId }) => aiApi.deleteAiChat(chatId),
+    onSuccess: async (_data, { chatId }) => {
+      await queryClient.cancelQueries({ queryKey: aiKeys.chats() })
+      queryClient.setQueryData(aiKeys.chats(), (list) => list?.filter((chat) => chat.id !== chatId))
+    },
+    onError: () => queryClient.invalidateQueries({ queryKey: aiKeys.chats() }),
+  })
 }
 
 /**
