@@ -123,6 +123,7 @@ server and the demo Docker image, and are never part of a bundle.
 | `VITE_THEME_PICKER` | `true` | `false` removes the color theme picker; the default theme applies |
 | `VITE_MAX_CONCURRENT_REQUESTS` | `6` | Requests the console keeps in flight at once |
 | `VITE_SOURCEMAP` | `false` | Emit sourcemaps from `yarn build` |
+| `VITE_VUE_DEVTOOLS` | `false` | Vue DevTools in `yarn dev`: the widget at the bottom of the page, its Alt+Shift+D shortcut and the component inspector |
 
 ## Building and deploying
 

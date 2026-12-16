@@ -17,7 +17,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_')
   const useMocks = env.VITE_USE_MOCKS === 'true'
   const sourcemap = env.VITE_SOURCEMAP === 'true'
-  const isDev = mode === 'development'
+  const useVueDevTools = mode === 'development' && env.VITE_VUE_DEVTOOLS === 'true'
   const modules = parseModuleList(env.VITE_MODULES)
 
   return {
@@ -28,7 +28,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       vue(),
-      isDev && vueDevTools(),
+      useVueDevTools && vueDevTools(),
       useMocks && mockApiPlugin({ modules }),
       netxmsModules({ modules }),
       netxmsBrand({ brand: env.VITE_BUILD_VARIANT, vendorBranding: env.VITE_VENDOR_BRANDING }),
