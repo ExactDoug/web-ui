@@ -75,6 +75,9 @@ const series = computed(() =>
       unitName: data?.unitName ?? '',
       aggregated: data?.aggregated ?? false,
       bucketSize: data?.bucketSize ?? 0,
+      tierServed: data?.tierServed,
+      pollingInterval: data?.pollingInterval,
+      storeChangesOnly: data?.storeChangesOnly,
       color: dci.color,
     }
   }),

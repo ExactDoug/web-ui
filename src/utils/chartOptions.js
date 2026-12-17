@@ -57,6 +57,8 @@ export function buildBarOption({
   const categoryAxis = {
     type: 'category',
     data: names,
+    // Legacy draws horizontal bars top down, in the legend's order.
+    inverse: transposed,
     ...axis,
     axisLabel: { ...axis.axisLabel, ...categoryLabelLayout(names.length, plotWidth, transposed) },
     splitLine: { show: false },

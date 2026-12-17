@@ -249,6 +249,7 @@ const rowTracks = computed(() =>
     scrollable: props.dashboard?.scrollable === true,
     preferredHeight: preferredHeightOf,
     fitsContent: fitsContentOf,
+    availableHeight: Math.max(0, gridAreaHeight.value - GRID_PADDING * 2),
   }),
 )
 

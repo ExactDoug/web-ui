@@ -25,6 +25,57 @@ function parseJson(val, fallback) {
   return val
 }
 
+/**
+ * Legacy DashboardLayout.createGrid: each element takes the first free cells from where the last
+ * one ended, so one spanning several rows leaves the cells beside it to the elements after it.
+ *
+ * @param {Array<{ w: number, h: number }>} spans - in element order, `w` at most `cols`
+ * @param {number} cols
+ * @returns {Array<{ x: number, y: number }>}
+ */
+export function legacyFlowPositions(spans, cols) {
+  const used = []
+  const isUsed = (row, col) => used[row]?.[col] === true
+  const freeAtEnd = (row) => {
+    let i = cols - 1
+    while (i >= 0 && !isUsed(row, i)) i--
+    return cols - i - 1
+  }
+  let column = 0
+  let row = 0
+  return spans.map(({ w, h }) => {
+    let free = 0
+    for (let j = column; j < cols && free < w; j++) {
+      if (!isUsed(row, j)) {
+        free++
+      } else {
+        free = 0
+        column = j + 1
+        if (column === cols) {
+          column = 0
+          row++
+          j = -1
+        }
+      }
+    }
+    if (free < w) {
+      while (freeAtEnd(row) < w) row++
+      column = 0
+    }
+    for (let r = row; r < row + h; r++) {
+      used[r] ??= []
+      for (let c = column; c < column + w; c++) used[r][c] = true
+    }
+    const placed = { x: column, y: row }
+    column += w
+    if (column === cols) {
+      column = 0
+      row++
+    }
+    return placed
+  })
+}
+
 /** Scripted charts: the server runs the script at this element index of the saved dashboard. */
 const SCRIPTED_ELEMENT_TYPES = new Set([30, 31, 33])
 
@@ -69,28 +120,16 @@ export function adaptApiDashboard(obj) {
     parsed.length > 0 &&
     parsed.every((w) => w.raw.layout.gridX != null && w.raw.layout.gridY != null)
 
-  let x = 0
-  let y = 0
-  let rowMaxH = 0
-
-  const widgets = parsed.map((widget) => {
-    if (hasExplicitGrid) {
-      return {
-        ...widget,
-        x: Math.min(Number(widget.raw.layout.gridX) || 0, cols - 1),
-        y: Number(widget.raw.layout.gridY) || 0,
-      }
-    }
-    if (x + widget.w > cols) {
-      y += rowMaxH || 1
-      x = 0
-      rowMaxH = 0
-    }
-    const placed = { ...widget, x, y }
-    x += widget.w
-    rowMaxH = Math.max(rowMaxH, widget.h)
-    return placed
-  })
+  const flow = hasExplicitGrid ? null : legacyFlowPositions(parsed, cols)
+  const widgets = parsed.map((widget, i) =>
+    hasExplicitGrid
+      ? {
+          ...widget,
+          x: Math.min(Number(widget.raw.layout.gridX) || 0, cols - 1),
+          y: Number(widget.raw.layout.gridY) || 0,
+        }
+      : { ...widget, ...flow[i] },
+  )
 
   return {
     id: obj.id,

@@ -317,6 +317,22 @@ describe('useDciHistory window', () => {
     expect(objectsApi.getDciHistory).toHaveBeenCalledTimes(2)
   })
 
+  it('reads each cell of a table DCI apart, by column and instance', async () => {
+    objectsApi.getDciHistory.mockResolvedValue({ values: [] })
+
+    withComposable(() => useDciHistory(7, 9, { column: 'IN', instance: 'eth0' }))
+    withComposable(() => useDciHistory(7, 9, { column: 'IN', instance: 'eth1' }))
+    withComposable(() => useDciHistory(7, 9))
+    await settle()
+
+    const cells = objectsApi.getDciHistory.mock.calls.map(([, , p]) => [p.column, p.instance])
+    expect(cells).toEqual([
+      ['IN', 'eth0'],
+      ['IN', 'eth1'],
+      [undefined, undefined],
+    ])
+  })
+
   it('serves a prefetched window without fetching it again', async () => {
     objectsApi.getDciHistory.mockResolvedValue({ values: [{ timestamp: 1, value: '5' }] })
 

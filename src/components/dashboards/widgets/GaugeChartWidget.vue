@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { use } from 'echarts/core'
 import { GaugeChart } from 'echarts/charts'
 import { TooltipComponent } from 'echarts/components'
@@ -17,8 +17,10 @@ import {
   gaugeRange,
   zoneBands,
 } from '@/utils/gaugeDisplay'
+import { dialGaugeOption } from '@/utils/dialGaugeOption'
 import { useWidgetDrillDown } from '@/composables/useWidgetDrillDown'
 import { useGaugeItems } from '@/composables/useGaugeItems'
+import { useElementSize } from '@/composables/useElementSize'
 
 use([GaugeChart, TooltipComponent, CanvasRenderer])
 
@@ -66,56 +68,38 @@ const cells = computed(() =>
   })),
 )
 
-// Legacy paints the whole scale in one color outside zone mode; gaps between zones stay plain.
-function dialAxisStops(item) {
-  if ((cfg.value.colorMode ?? GAUGE_COLOR_MODE.ZONE) !== GAUGE_COLOR_MODE.ZONE) {
-    return [[1, gaugeItemColor(item, cfg.value, range.value)]]
-  }
-  const plain = theme.ink.value.grid
-  const stops = []
-  let reached = 0
-  for (const band of zoneBands(cfg.value, range.value)) {
-    if (band.from > reached) stops.push([band.from, plain])
-    stops.push([band.to, band.color])
-    reached = band.to
-  }
-  if (reached < 1) stops.push([1, plain])
-  return stops
-}
+// Matches the grid's gap in the styles below.
+const GRID_GAP = 4
+const gridRef = ref(null)
+const { width: gridWidth, height: gridHeight } = useElementSize(gridRef)
+
+// Every cell of the grid is the same size; a dial scales to the one it gets.
+const cellSize = computed(() => {
+  const n = Math.max(1, items.value.length)
+  const share = (total) => Math.max(0, (total - GRID_GAP * (n - 1)) / n)
+  return vertical.value
+    ? { width: gridWidth.value, height: share(gridHeight.value) }
+    : { width: share(gridWidth.value), height: gridHeight.value }
+})
+
+const zoneMode = computed(
+  () => (cfg.value.colorMode ?? GAUGE_COLOR_MODE.ZONE) === GAUGE_COLOR_MODE.ZONE,
+)
 
 function gaugeOptionFor(item) {
-  return {
-    backgroundColor: 'transparent',
-    animation: false,
-    series: [
-      {
-        type: 'gauge',
-        min: range.value.min,
-        max: range.value.max,
-        startAngle: 210,
-        endAngle: -30,
-        axisLine: { lineStyle: { width: 10, color: dialAxisStops(item) } },
-        pointer: { width: 4, itemStyle: { color: theme.ink.value.text } },
-        axisTick: { show: false },
-        splitLine: { length: 8, lineStyle: { color: 'auto', width: 1 } },
-        axisLabel: { fontSize: 9, color: theme.ink.value.muted, distance: 12 },
-        title: {
-          show: showName.value,
-          fontSize: 11,
-          color: theme.ink.value.text,
-          offsetCenter: [0, '75%'],
-        },
-        detail: {
-          fontSize: 16,
-          fontWeight: 'bold',
-          color: theme.ink.value.text,
-          formatter: () => valueText(item),
-          offsetCenter: [0, '45%'],
-        },
-        data: [{ value: item.value, name: item.name }],
-      },
-    ],
-  }
+  return dialGaugeOption({
+    value: item.value,
+    text: valueText(item),
+    name: item.name,
+    showName: showName.value,
+    unavailable: item.unavailable === true,
+    color: gaugeItemColor(item, cfg.value, range.value),
+    bands: zoneMode.value ? zoneBands(cfg.value, range.value) : [],
+    range: range.value,
+    ink: theme.ink.value,
+    width: cellSize.value.width,
+    height: cellSize.value.height,
+  })
 }
 
 // Legacy never wraps: one row of gauges, or one column when vertical.
@@ -157,6 +141,7 @@ const gridStyle = computed(() => {
     />
     <div
       v-else
+      ref="gridRef"
       class="gauge-grid"
       :class="{ 'gauge-clickable': hasDrillDown }"
       :style="gridStyle"
@@ -206,7 +191,7 @@ const gridStyle = computed(() => {
   flex: 1;
   display: grid;
   align-items: stretch;
-  gap: 0.25rem;
+  gap: 4px;
   min-width: 0;
   min-height: 0;
 }

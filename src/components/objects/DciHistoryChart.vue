@@ -82,7 +82,7 @@ const chartOption = computed(() => {
         type: 'line',
         step: isStep ? 'end' : undefined,
         showSymbol: points.length < 50,
-        data: withGapBreaks(points, props.historyData?.bucketSize),
+        data: withGapBreaks(points, props.historyData),
         smooth: false,
         lineStyle: { width: 1.5, color },
         itemStyle: { color },

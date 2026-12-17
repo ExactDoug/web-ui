@@ -4,10 +4,19 @@ import { computed, ref, toValue } from 'vue'
 
 /** dciId -> { data, error }: what the history read of that DCI gives */
 let history
+/** dciId -> { column, instance } the widget asked for */
+let cells
+/** dciId -> whether the widget reads its history at all */
+let reads
 
 vi.mock('@/queries/useObjectQueries', () => ({
-  useDciHistory: (objectId, dciId) => {
-    const state = computed(() => history[toValue(dciId)] ?? {})
+  useDciHistory: (objectId, dciId, options) => {
+    const state = computed(() => {
+      const id = toValue(dciId)
+      if (id) cells[id] = { column: toValue(options.column), instance: toValue(options.instance) }
+      if (id) reads[id] = toValue(options.enabled) !== false
+      return reads[id] ? (history[id] ?? {}) : {}
+    })
     return {
       data: computed(() => state.value.data),
       error: computed(() => state.value.error ?? null),
@@ -52,6 +61,76 @@ function mountWidget(config = { dciList }) {
 
 beforeEach(() => {
   history = { 1: readable, 2: invalidDci }
+  cells = {}
+  reads = {}
+})
+
+describe('LineChartWidget with a table DCI entry', () => {
+  const tableEntry = {
+    nodeId: 10,
+    dciId: 3,
+    name: 'C: free',
+    type: 2,
+    column: 'FREE',
+    instance: 'C:',
+  }
+
+  it('plots the history of its cell', () => {
+    history = { 1: readable, 3: readable }
+    const wrapper = mountWidget({ dciList: [dciList[0], tableEntry] })
+    const option = wrapper.findComponent({ name: 'VChart' }).props('option')
+
+    expect(cells[3]).toEqual({ column: 'FREE', instance: 'C:' })
+    expect(cells[1]).toEqual({ column: undefined, instance: undefined })
+    expect(option.series.map((s) => s.name)).toEqual(['Free Space /oradata %', 'C: free'])
+    expect(option.series[1].data).toHaveLength(1)
+    expect(wrapper.find('.chart-note').exists()).toBe(false)
+  })
+
+  // A server before netxms e18a463d85 answers "only for single-value DCIs".
+  const refused = { error: Object.assign(new Error('Only single-value DCIs'), { status: 400 }) }
+
+  it('says the server is too old when it refuses every table series', () => {
+    history = { 3: refused }
+    const wrapper = mountWidget({ dciList: [tableEntry] })
+
+    expect(wrapper.find('.error-stub').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Needs a newer server version')
+  })
+
+  it('draws the rest and names the refused table series under the plot', () => {
+    history = { 1: readable, 3: refused }
+    const wrapper = mountWidget({ dciList: [dciList[0], tableEntry], showLegend: false })
+
+    expect(wrapper.findAll('.chart-note').map((n) => n.text())).toEqual([
+      'Not shown: 1 table DCI column (needs a newer server version)',
+    ])
+  })
+
+  // As legacy saves a table DCI added to a chart before its "Table Cell" is filled in; a server
+  // with table history refuses it for want of a column, which is no sign of an old server.
+  const noCell = { ...tableEntry, dciId: 4, name: 'Printed pages', column: '', instance: '' }
+
+  it('does not read an entry with no column and says what is missing', () => {
+    history = { 4: refused }
+    const wrapper = mountWidget({ dciList: [noCell] })
+
+    expect(reads[4]).toBe(false)
+    expect(wrapper.text()).toContain('No table cell chosen')
+    expect(wrapper.text()).not.toContain('Needs a newer server version')
+    expect(wrapper.find('.error-stub').exists()).toBe(false)
+  })
+
+  it('draws the rest and marks the entry with no column', () => {
+    const wrapper = mountWidget({ dciList: [dciList[0], noCell] })
+    const option = wrapper.findComponent({ name: 'VChart' }).props('option')
+
+    expect(reads).toEqual({ 1: true, 4: false })
+    expect(option.legend.formatter('Printed pages')).toBe('Printed pages (unavailable)')
+    expect(wrapper.findAll('.chart-note').map((n) => n.text())).toEqual([
+      'Not shown: a table DCI with no data column chosen',
+    ])
+  })
 })
 
 describe('LineChartWidget with a DCI it cannot read', () => {

@@ -38,7 +38,7 @@ const props = defineProps({
   /**
    * Array of series descriptors:
    * { name, color, automaticColor, isArea, historyData }
-   * historyData: a history response ({ values, unitName, bucketSize })
+   * historyData: a history response ({ values, unitName, bucketSize, pollingInterval, ... })
    */
   series: { type: Array, required: true },
   /**
@@ -93,7 +93,6 @@ const legendLayout = computed(() =>
     showLegend: props.series.length > 1 || props.chartConfig.showLegendAlways === true,
     extendedLegend: props.chartConfig.extendedLegend === true,
     seriesCount: props.series.length,
-    hideSingleSeriesLegend: false,
   }),
 )
 
@@ -134,7 +133,7 @@ const chartOption = computed(() => {
       smooth: false,
       lineStyle: { width: 1.5, ...(color ? { color } : {}) },
       itemStyle: color ? { color } : {},
-      data: withGapBreaks(points, s.historyData?.bucketSize),
+      data: withGapBreaks(points, s.historyData),
     }
     if (s.isArea) {
       // No color: an explicit one overrides ECharts' derived gradient with a flat gray fill.

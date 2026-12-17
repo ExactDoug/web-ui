@@ -40,13 +40,13 @@ const props = defineProps({
 
 const cfg = computed(() => props.widget.config ?? {})
 // Template entries expanded for the dashboard's context object; concrete ones pass through.
-const { dciList: runtimeDciList, isResolving, resolveError } = useRuntimeDciList(cfg)
+const { dciList, isResolving, resolveError } = useRuntimeDciList(cfg)
 
-// A table entry (ChartDciConfig type 2) plots one cell's history, which the WebAPI history
-// endpoint refuses ("only for single-value DCIs"), so such series are left out.
+// ChartDciConfig type 2: a table DCI entry, plotting the history of one cell.
 const TABLE_ENTRY = 2
-const dciList = computed(() => runtimeDciList.value.filter((d) => d.type !== TABLE_ENTRY))
-const tableEntryCount = computed(() => runtimeDciList.value.length - dciList.value.length)
+// Legacy saves a table DCI added to a chart with an empty column until its "Table Cell" is
+// filled in. The history route refuses a table DCI without one, so such an entry is not read.
+const lacksCell = (dci) => dci?.type === TABLE_ENTRY && !dci.column
 
 const theme = useChartTheme()
 const { hasDrillDown, drillDownBindings } = useWidgetDrillDown(cfg)
@@ -67,11 +67,19 @@ const active = useWidgetActive()
 const queries = Array.from({ length: MAX_DCIS }, (_, i) => {
   const nodeId = computed(() => dciList.value[i]?.nodeId ?? null)
   const dciId = computed(() => dciList.value[i]?.dciId ?? null)
+  const cell = computed(() => (dciList.value[i]?.type === TABLE_ENTRY ? dciList.value[i] : null))
   return useDciHistory(nodeId, dciId, {
     enabled: computed(
-      () => active.value && i < dciList.value.length && !!nodeId.value && !!dciId.value,
+      () =>
+        active.value &&
+        i < dciList.value.length &&
+        !!nodeId.value &&
+        !!dciId.value &&
+        !lacksCell(dciList.value[i]),
     ),
     timeRangeSeconds,
+    column: computed(() => cell.value?.column),
+    instance: computed(() => cell.value?.instance),
     refetchInterval: (props.widget.config?.refreshRate ?? 30) * 1000,
   })
 })
@@ -104,10 +112,42 @@ const unavailable = computed(() =>
     .slice(0, MAX_DCIS)
     .map((_, i) => queries[i].isError.value && !queries[i].data.value),
 )
-const hasError = computed(
-  () => !!resolveError.value || (unavailable.value.length > 0 && unavailable.value.every(Boolean)),
+const missingCell = computed(() => dciList.value.slice(0, MAX_DCIS).map(lacksCell))
+const missingCellCount = computed(() => missingCell.value.filter(Boolean).length)
+const allMissingCell = computed(
+  () => missingCellCount.value > 0 && missingCell.value.every(Boolean),
 )
-const unavailableCount = computed(() => unavailable.value.filter(Boolean).length)
+const missingCellLabel = computed(() =>
+  missingCellCount.value === 1 ? 'a table DCI' : `${missingCellCount.value} table DCIs`,
+)
+// Left out of the plot and marked in the legend.
+const notDrawn = computed(() =>
+  unavailable.value.map((failed, i) => failed || missingCell.value[i]),
+)
+// A server before netxms e18a463d85 refuses table DCIs on the history route with a 400 (a newer
+// one answers an unknown cell with no values).
+const tableUnsupported = computed(() =>
+  unavailable.value.map(
+    (failed, i) =>
+      failed &&
+      dciList.value[i].type === TABLE_ENTRY &&
+      queries[i].error.value?.status === 400,
+  ),
+)
+const tableUnsupportedCount = computed(() => tableUnsupported.value.filter(Boolean).length)
+const allTableUnsupported = computed(
+  () => tableUnsupportedCount.value > 0 && tableUnsupported.value.every(Boolean),
+)
+const hasError = computed(
+  () =>
+    !!resolveError.value ||
+    (unavailable.value.length > 0 &&
+      unavailable.value.every(Boolean) &&
+      !allTableUnsupported.value),
+)
+const unavailableCount = computed(
+  () => unavailable.value.filter(Boolean).length - tableUnsupportedCount.value,
+)
 const firstError = computed(() => {
   if (resolveError.value) return resolveError.value
   const q = queries.find((q, i) => i < dciList.value.length && q.isError.value)
@@ -177,7 +217,7 @@ const statsSeries = computed(() =>
     color: dci.color ?? theme.seriesColor(i),
     unit: queries[i]?.data?.value?.unitName ?? '',
     points: seriesPoints.value[i],
-    unavailable: unavailable.value[i],
+    unavailable: notDrawn.value[i],
   })),
 )
 
@@ -201,7 +241,7 @@ const chartOption = computed(() => {
       color: dci.color ?? theme.seriesColor(i),
       ...(stacked ? { stack: 'total' } : {}),
       ...(asArea || stacked ? { areaStyle: { opacity: 0.25 } } : {}),
-      data: withGapBreaks(points, queries[i]?.data?.value?.bucketSize),
+      data: withGapBreaks(points, queries[i]?.data?.value),
     }
   })
   const windowMs = timeRangeSeconds.value * 1000
@@ -217,7 +257,7 @@ const chartOption = computed(() => {
   const legendOnSide = isSidePlacement(legendAt)
   const legendText = theme.legendStyle.value.textStyle
   const unavailableNames = new Set(
-    seriesList.filter((_, i) => unavailable.value[i]).map((s) => s.name),
+    seriesList.filter((_, i) => notDrawn.value[i]).map((s) => s.name),
   )
 
   return {
@@ -247,7 +287,7 @@ const chartOption = computed(() => {
           ...theme.legendStyle.value,
           // One muted entry with an empty swatch, as ChartValueLegend marks it.
           data: seriesList.map((s, i) =>
-            unavailable.value[i]
+            notDrawn.value[i]
               ? {
                   name: s.name,
                   textStyle: { color: theme.ink.value.muted, fontStyle: 'italic' },
@@ -332,10 +372,15 @@ const chartOption = computed(() => {
     <div v-else-if="hasError" class="chart-state chart-state--error">
       <QueryErrorState :error="firstError" message="Failed to load DCI data" @retry="retryFailed" />
     </div>
-    <div v-else-if="dciList.length === 0 && tableEntryCount" class="chart-state">
+    <div v-else-if="allTableUnsupported" class="chart-state">
       <i class="pi pi-table" />
       <span>History of a table DCI column</span>
-      <small>Waiting for server support</small>
+      <small>Needs a newer server version</small>
+    </div>
+    <div v-else-if="allMissingCell" class="chart-state">
+      <i class="pi pi-table" />
+      <span>No table cell chosen</span>
+      <small>The chart names no data column for {{ missingCellLabel }}</small>
     </div>
     <div v-else-if="dciList.length === 0" class="chart-state">
       <i class="pi pi-chart-line" />
@@ -363,9 +408,12 @@ const chartOption = computed(() => {
         </div>
       </div>
       <ChartStatsLegend v-if="showStatsLegend" :series="statsSeries" :place="legendPlace" />
-      <small v-if="tableEntryCount" class="chart-note">
-        Not shown: {{ tableEntryCount }} table DCI
-        {{ tableEntryCount === 1 ? 'column' : 'columns' }} (waiting for server support)
+      <small v-if="tableUnsupportedCount" class="chart-note">
+        Not shown: {{ tableUnsupportedCount }} table DCI
+        {{ tableUnsupportedCount === 1 ? 'column' : 'columns' }} (needs a newer server version)
+      </small>
+      <small v-if="missingCellCount" class="chart-note">
+        Not shown: {{ missingCellLabel }} with no data column chosen
       </small>
       <!-- Otherwise the legend marks them. -->
       <small

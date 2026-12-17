@@ -67,25 +67,53 @@ function layoutNum(value, fallback) {
 }
 
 /**
+ * Legacy DashboardLayout.layout: when the rows that do not fill ask for more than the board has,
+ * every row taller than an even share gives up height, in row order, until they fit.
+ *
+ * @param {number[]} sizes - px per row; changed in place
+ * @param {number} availableHeight - px, gaps included
+ */
+function shrinkToFit(sizes, availableHeight) {
+  const room = availableHeight - ROW_GAP * (sizes.length - 1)
+  let extra = sizes.reduce((sum, size) => sum + size, 0) - room
+  if (extra <= 0) return
+  const share = room / sizes.length
+  for (let r = 0; r < sizes.length && extra > 0; r++) {
+    if (sizes[r] <= share) continue
+    const delta = Math.min(sizes[r] - share, extra)
+    sizes[r] = Math.floor(sizes[r] - delta)
+    extra -= delta
+  }
+}
+
+/**
  * `grid-template-rows` tracks reproducing the legacy client's DashboardLayout.java, which sizes
- * each row separately: `grabVerticalSpace` rows share the leftover height, the rest shrink to
- * content. grid-layout-plus has one uniform row height, so view mode uses a CSS grid instead.
- * The fill passes and where `heightHint` applies mirror the legacy layout.
+ * each row separately: `grabVerticalSpace` rows share the leftover height, the rest take their
+ * heightHint or preferred height (more when their content needs it). grid-layout-plus has one
+ * uniform row height, so view mode uses a CSS grid instead. The fill passes and where
+ * `heightHint` applies mirror the legacy layout.
  *
  * @param {Array} widgets - internal widget shape ({ y, h, type, raw.layout })
  * @param {(widget: object) => boolean} isInline - true for widgets drawn without card chrome
  * @param {object} [options]
  * @param {boolean} [options.scrollable] - scrollable boards ignore grab and stack fixed rows
- * @param {(widget: object) => number} [options.preferredHeight] - px an element asks for on a
- *   scrollable board when it has no heightHint
+ * @param {(widget: object) => number} [options.preferredHeight] - px an element without a
+ *   heightHint asks for when it does not fill (any element, on a scrollable board)
  * @param {(widget: object) => boolean} [options.fitsContent] - true when its content may need
  *   more than that, so the row grows with it
+ * @param {number} [options.availableHeight] - px of a board that is not scrollable; 0 while
+ *   unmeasured, when rows that do not fill keep their full height
  * @returns {string[]} one CSS track per row, top to bottom
  */
 export function computeRowTracks(
   widgets,
   isInline,
-  { scrollable = false, preferredHeight = () => 300, fitsContent = () => false } = {},
+  {
+    scrollable = false,
+    preferredHeight = () => 300,
+    fitsContent = () => false,
+    availableHeight = 0,
+  } = {},
 ) {
   const rowCount = (widgets ?? []).reduce((max, w) => Math.max(max, w.y + w.h), 0)
   if (rowCount <= 0) return []
@@ -129,13 +157,15 @@ export function computeRowTracks(
     const layout = w.raw?.layout ?? {}
     const grab = layoutBool(layout.grabVerticalSpace, true)
     const hint = layoutNum(layout.heightHint, -1)
+    // A label without a hint is as tall as its text.
+    const asks = grab ? 0 : hint > 0 ? hint : isInline(w) ? 0 : preferredHeight(w)
     return {
       widget: w,
       grab,
       rows: rowsOf(w),
-      // A multi-row span swallows the gaps between its rows, so the hint has to be
+      // A multi-row span swallows the gaps between its rows, so the height has to be
       // split across the rows net of them.
-      perRowHint: !grab && hint > 0 ? Math.floor((hint - (w.h - 1) * ROW_GAP) / w.h) : 0,
+      perRowHint: asks > 0 ? Math.floor((asks - (w.h - 1) * ROW_GAP) / w.h) : 0,
     }
   })
 
@@ -164,6 +194,8 @@ export function computeRowTracks(
     if (claimable.length) for (const r of claimable) fill[r] = FILL_GROWS
     else if (rows.length) fill[rows[0]] = FILL_GROWS
   }
+
+  if (availableHeight > 0) shrinkToFit(hints, availableHeight)
 
   return fill.map((state, r) => {
     if (state === FILL_GROWS) return `minmax(${floors[r]}px, 1fr)`

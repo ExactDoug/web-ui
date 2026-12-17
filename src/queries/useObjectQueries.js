@@ -464,16 +464,23 @@ const DEFAULT_HISTORY_SECONDS = 24 * 60 * 60
  * @param {object} [options]
  * @param {number} [options.timeRangeSeconds] - the last 24h when omitted
  * @param {number|null} [options.endAt] - Unix seconds; null means "now"
+ * @param {string} [options.column] - table DCI: the history of this column's cell
+ * @param {string} [options.instance] - table DCI: in the row with this instance
  */
-export function dciHistoryQuery(objectId, dciId, { timeRangeSeconds, endAt } = {}) {
+export function dciHistoryQuery(
+  objectId,
+  dciId,
+  { timeRangeSeconds, endAt, column, instance } = {},
+) {
   const rangeSeconds = timeRangeSeconds || DEFAULT_HISTORY_SECONDS
   const end = endAt ?? null
+  const cell = column ? { column, instance: instance ?? '' } : null
   return {
-    queryKey: [...objectKeys.dciHistory(objectId, dciId, rangeSeconds), end],
+    queryKey: [...objectKeys.dciHistory(objectId, dciId, rangeSeconds), end, cell],
     queryFn: () => {
       const timeTo = end ?? Math.floor(Date.now() / 1000)
       const time = { preset: 'custom', from: timeTo - rangeSeconds, to: timeTo }
-      return objectsApi.getDciHistory(objectId, dciId, buildHistoryParams({ time }))
+      return objectsApi.getDciHistory(objectId, dciId, { ...buildHistoryParams({ time }), ...cell })
     },
     ...MODERATE_TIER,
   }
@@ -487,6 +494,8 @@ export function dciHistoryQuery(objectId, dciId, { timeRangeSeconds, endAt } = {
  * @param {import('vue').MaybeRefOrGetter<number>} [options.timeRangeSeconds]
  * @param {import('vue').MaybeRefOrGetter<number|null>} [options.endAt] - Unix seconds; null
  *   means "now"
+ * @param {import('vue').MaybeRefOrGetter<string>} [options.column] - table DCI cell
+ * @param {import('vue').MaybeRefOrGetter<string>} [options.instance] - table DCI cell
  * @param {number} [options.refetchInterval] - ms
  * @returns the query, plus `timeWindow` ({ from, to } in ms): the span a chart's time axis
  *   covers, even where the DCI has no samples
@@ -496,6 +505,8 @@ export function useDciHistory(objectId, dciId, options = {}) {
     dciHistoryQuery(toValue(objectId), toValue(dciId), {
       timeRangeSeconds: toValue(options.timeRangeSeconds),
       endAt: toValue(options.endAt),
+      column: toValue(options.column),
+      instance: toValue(options.instance),
     }),
   )
   const result = useQuery({

@@ -27,8 +27,6 @@ function horizontalEdge(position) {
  * @param {boolean} opts.extendedLegend
  * @param {number} opts.seriesCount
  * @param {string} [opts.position]
- * @param {boolean} [opts.hideSingleSeriesLegend] - false where a one-series legend was asked
- *   for explicitly ("Always show legend")
  * @returns {{ mode: 'none'|'plain'|'extended', place: 'top'|'bottom'|'left'|'right' }}
  */
 export function resolveLegendLayout({
@@ -38,7 +36,6 @@ export function resolveLegendLayout({
   extendedLegend,
   seriesCount,
   position = 'bottom',
-  hideSingleSeriesLegend = true,
 }) {
   const wanted = POSITIONS.includes(position) ? position : 'bottom'
   const onSide = wanted === 'left' || wanted === 'right'
@@ -53,9 +50,6 @@ export function resolveLegendLayout({
       return { mode: 'extended', place: roomForSide ? wanted : horizontalEdge(wanted) }
     }
   }
-
-  // A one-series plain legend only repeats the widget title.
-  if (hideSingleSeriesLegend && seriesCount < 2) return { mode: 'none', place: wanted }
 
   const roomForSide = onSide && width >= SIDE_LEGEND_MIN_WIDTH
   return { mode: 'plain', place: roomForSide ? wanted : horizontalEdge(wanted) }

@@ -28,20 +28,45 @@ async function pressAndMove(page, from, to) {
   await page.mouse.move(to.x, to.y, { steps: 5 })
 }
 
-/** Where legacy puts elements: in stored order, a new row when the next one does not fit. */
+/**
+ * Where legacy puts elements (DashboardLayout.createGrid): in stored order, each in the first
+ * free cells from where the last one ended.
+ */
 function legacyFlow(elements, columns) {
+  const used = new Set()
+  const freeAtEnd = (row) => {
+    let i = columns - 1
+    while (i >= 0 && !used.has(`${row}:${i}`)) i--
+    return columns - i - 1
+  }
   let x = 0
   let y = 0
-  let rowHeight = 0
   return elements.map(({ horizontalSpan: w, verticalSpan: h }) => {
-    if (x + w > columns) {
-      y += rowHeight
-      x = 0
-      rowHeight = 0
+    let free = 0
+    for (let j = x; j < columns && free < w; j++) {
+      if (!used.has(`${y}:${j}`)) {
+        free++
+      } else {
+        free = 0
+        x = j + 1
+        if (x === columns) {
+          x = 0
+          y++
+          j = -1
+        }
+      }
     }
+    if (free < w) {
+      while (freeAtEnd(y) < w) y++
+      x = 0
+    }
+    for (let r = y; r < y + h; r++) for (let c = x; c < x + w; c++) used.add(`${r}:${c}`)
     const placed = { x, y }
     x += w
-    rowHeight = Math.max(rowHeight, h)
+    if (x === columns) {
+      x = 0
+      y++
+    }
     return placed
   })
 }

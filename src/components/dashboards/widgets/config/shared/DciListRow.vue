@@ -4,8 +4,9 @@ import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import ColorPicker from 'primevue/colorpicker'
-import { useDciCurrentValues } from '@/queries/useObjectQueries'
+import { useDciCurrentValues, useDciTableValue } from '@/queries/useObjectQueries'
 import { isTemplateDci } from '@/utils/templateDci'
+import { dataColumnNames, rowInstances } from '@/utils/tableData'
 
 // A component per row so each can hold its own current-values query (hooks cannot be created
 // per item in a v-for).
@@ -29,23 +30,36 @@ const nodeId = computed(() => (isTemplate.value ? null : (props.entry.nodeId ?? 
 const { data: currentValues, isLoading } = useDciCurrentValues(nodeId)
 
 const dciOptions = computed(() =>
-  (currentValues.value?.values ?? [])
-    .filter((v) => !v.isTable) // a table DCI has no scalar value; the table widgets take those
-    .map((v) => ({ label: `${v.description} (#${v.id})`, value: Number(v.id) })),
+  (currentValues.value?.values ?? []).map((v) => ({
+    label: `${v.description} (#${v.id})`,
+    value: Number(v.id),
+    isTable: v.isTable === true,
+  })),
 )
+
+// ChartDciConfig type 2: one cell of a table DCI, named by data column and row instance.
+const TABLE_ENTRY = 2
 
 const selectedDci = computed({
   get: () => props.entry.dciId ?? null,
   set: (dciId) => {
-    // The picker offers scalar DCIs only, so a table cell the entry named no longer applies.
-    const patch = { dciId, type: 1, column: '', instance: '' }
-    if (!props.entry.name) {
-      const match = (currentValues.value?.values ?? []).find((v) => Number(v.id) === dciId)
-      if (match?.description) patch.name = match.description
-    }
+    const match = (currentValues.value?.values ?? []).find((v) => Number(v.id) === dciId)
+    // A cell the entry named belonged to the DCI it named before.
+    const patch = { dciId, type: match?.isTable ? TABLE_ENTRY : 1, column: '', instance: '' }
+    if (!props.entry.name && match?.description) patch.name = match.description
     emit('update', patch)
   },
 })
+
+const isTableEntry = computed(() => !isTemplate.value && props.entry.type === TABLE_ENTRY)
+const { data: tableValue, isLoading: isTableLoading } = useDciTableValue(
+  nodeId,
+  () => props.entry.dciId,
+  { enabled: isTableEntry },
+)
+// Choices from the last collected table; legacy takes free text, so other values can be typed.
+const columnOptions = computed(() => dataColumnNames(tableValue.value?.table))
+const instanceOptions = computed(() => [...new Set(rowInstances(tableValue.value?.table))])
 
 const isAutoColor = computed(() => !props.entry.color)
 
@@ -78,7 +92,12 @@ const nodeLabel = computed(() => {
       filter
       size="small"
       class="dci-row-select"
-    />
+    >
+      <template #option="{ option }">
+        <i v-if="option.isTable" class="pi pi-table dci-row-table-icon" aria-hidden="true" />
+        {{ option.label }}
+      </template>
+    </Select>
     <InputText
       :model-value="entry.name"
       size="small"
@@ -113,6 +132,34 @@ const nodeLabel = computed(() => {
       aria-label="Remove data source"
     />
   </div>
+  <div v-if="isTableEntry" class="dci-row dci-row--cell">
+    <span class="dci-row-node dci-row-cell-label">Table cell</span>
+    <Select
+      :model-value="entry.column"
+      :options="columnOptions"
+      editable
+      :loading="isTableLoading"
+      :invalid="!entry.column"
+      placeholder="Data column"
+      aria-label="Data column"
+      size="small"
+      class="dci-row-select"
+      @update:model-value="emit('update', { column: $event ?? '' })"
+    />
+    <Select
+      :model-value="entry.instance"
+      :options="instanceOptions"
+      editable
+      :loading="isTableLoading"
+      :invalid="!entry.instance"
+      placeholder="Instance"
+      aria-label="Instance"
+      size="small"
+      class="dci-row-name"
+      @update:model-value="emit('update', { instance: $event ?? '' })"
+    />
+    <span class="dci-row-cell-end" />
+  </div>
 </template>
 
 <style scoped>
@@ -121,6 +168,27 @@ const nodeLabel = computed(() => {
   align-items: center;
   gap: 0.375rem;
   padding: 0.25rem 0;
+}
+
+.dci-row--cell {
+  padding-top: 0;
+}
+
+.dci-row-cell-label {
+  padding-left: 0.75rem;
+  color: var(--p-text-muted-color);
+}
+
+/* Holds the color box and remove button's width, so the cell fields line up under the row. */
+.dci-row-cell-end {
+  width: calc(4.75rem + 0.375rem + var(--p-button-sm-icon-only-width, 2rem));
+  flex-shrink: 0;
+}
+
+.dci-row-table-icon {
+  margin-right: 0.375rem;
+  font-size: 0.75rem;
+  color: var(--p-text-muted-color);
 }
 
 .dci-row-node {

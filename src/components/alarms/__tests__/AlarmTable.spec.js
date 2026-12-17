@@ -123,3 +123,43 @@ describe('AlarmTable working state', () => {
     expect(count(other)).toBe('2 alarms')
   })
 })
+
+describe('AlarmTable with a floating toolbar (dashboards)', () => {
+  const showButton = (wrapper) => wrapper.find('button[aria-label="Show controls"]')
+  const hideButton = (wrapper) => wrapper.find('button[aria-label="Hide controls"]')
+
+  it('starts as a collapsed button instead of a toolbar row', () => {
+    const wrapper = mountTable({ storageKey: 'widget:w-1', floatingToolbar: true })
+
+    expect(wrapper.find('.section-toolbar').exists()).toBe(false)
+    expect(wrapper.find('.filter-stub').exists()).toBe(false)
+    expect(showButton(wrapper).exists()).toBe(true)
+  })
+
+  it('opens with the filter and count, and remembers being opened', async () => {
+    const wrapper = mountTable({ storageKey: 'widget:w-1', floatingToolbar: true })
+    await showButton(wrapper).trigger('click')
+
+    expect(wrapper.find('.filter-stub').exists()).toBe(true)
+    expect(count(wrapper)).toBe('2 alarms')
+    wrapper.unmount()
+
+    const again = mountTable({ storageKey: 'widget:w-1', floatingToolbar: true })
+    expect(again.find('.filter-stub').exists()).toBe(true)
+    const other = mountTable({ storageKey: 'widget:w-2', floatingToolbar: true })
+    expect(showButton(other).exists()).toBe(true)
+  })
+
+  it('marks the collapsed button while a filter hides alarms', async () => {
+    const wrapper = mountTable({ storageKey: 'widget:w-1', floatingToolbar: true })
+    await showButton(wrapper).trigger('click')
+    await wrapper.find('.filter-stub').setValue('core')
+    await hideButton(wrapper).trigger('click')
+
+    expect(wrapper.find('.fc-badge').exists()).toBe(true)
+  })
+
+  it('keeps its toolbar row elsewhere', () => {
+    expect(mountTable().find('.section-toolbar .filter-stub').exists()).toBe(true)
+  })
+})

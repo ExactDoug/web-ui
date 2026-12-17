@@ -171,12 +171,40 @@ describe('computeRowTracks', () => {
     expect(computeRowTracks([widget], isInline)).toEqual(['minmax(60px, 1fr)'])
   })
 
-  it('floors a content-sized row holding a card widget but not an inline-only row', () => {
+  it("gives a non-grabbing card its preferred height, a label only its text's", () => {
     const tracks = computeRowTracks(
       [w({ y: 0, grab: false, inline: true, type: 'label' }), w({ y: 1, grab: false })],
       isInline,
     )
-    expect(tracks).toEqual(['auto', 'minmax(60px, auto)'])
+    expect(tracks).toEqual(['auto', 'minmax(300px, auto)'])
+  })
+
+  it('keeps a chart below a grabbing element at its preferred height', () => {
+    // "ATM Alarms And Conditions": a grabbing alarm viewer above a status map and a status
+    // chart that do not grab. The chart has no content height of its own.
+    const tracks = computeRowTracks(
+      [w({ y: 0 }), w({ y: 1, grab: false, type: 'status-map' }), w({ y: 2, grab: false })],
+      isInline,
+      { preferredHeight: () => 300, availableHeight: 1100 },
+    )
+    expect(tracks).toEqual(['minmax(60px, 1fr)', 'minmax(300px, auto)', 'minmax(300px, auto)'])
+  })
+
+  it('shrinks rows taller than an even share when the board is too short, as legacy does', () => {
+    const board = [
+      w({ y: 0, grab: false }),
+      w({ y: 1, grab: false, heightHint: 100 }),
+      w({ y: 2, grab: false }),
+    ]
+    // 600 px less two 8 px gaps is 584, 194.67 a row; 700 asked, so 116 has to go: the first
+    // row down to the share, the last the remaining 10.67.
+    const tracks = computeRowTracks(board, isInline, { availableHeight: 600 })
+    expect(tracks).toEqual(['minmax(194px, auto)', 'minmax(100px, auto)', 'minmax(289px, auto)'])
+  })
+
+  it('keeps the full heights until the board is measured', () => {
+    const tracks = computeRowTracks([w({ y: 0, grab: false }), w({ y: 1, grab: false })], isInline)
+    expect(tracks).toEqual(['minmax(300px, auto)', 'minmax(300px, auto)'])
   })
 
   it('honours heightHint on a non-grabbing element', () => {

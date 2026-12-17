@@ -11,6 +11,9 @@ import { withGapBreaks } from '@/utils/chartGaps'
  * @property {string} [unitName]
  * @property {boolean} [aggregated] - rows carry avg/min/max, so a band can be drawn
  * @property {number} [bucketSize] - ms, on a bucketed read
+ * @property {string} [tierServed]
+ * @property {number} [pollingInterval] - seconds
+ * @property {boolean} [storeChangesOnly]
  * @property {string} [color] - explicit colour; falls back to the theme's slot colour
  */
 
@@ -92,10 +95,7 @@ export function buildLineChartOption(model, series, theme, plotWidth = 0, timeWi
           symbol: 'none',
           lineStyle: { opacity: 0 },
           tooltip: { show: false },
-          data: withGapBreaks(
-            rows.map((row) => [timestampOf(row), Number(row.min)]),
-            s.bucketSize,
-          ),
+          data: withGapBreaks(rows.map((row) => [timestampOf(row), Number(row.min)]), s),
         },
         {
           name: `${s.name} (band)`,
@@ -108,7 +108,7 @@ export function buildLineChartOption(model, series, theme, plotWidth = 0, timeWi
           tooltip: { show: false },
           data: withGapBreaks(
             rows.map((row) => [timestampOf(row), Number(row.max) - Number(row.min)]),
-            s.bucketSize,
+            s,
           ),
         },
       )
@@ -134,7 +134,7 @@ export function buildLineChartOption(model, series, theme, plotWidth = 0, timeWi
         data: percentileItem(model, points, color, i),
       },
       markArea: { silent: true, z: MARKER_Z, data: [] },
-      data: withGapBreaks(points, s.bucketSize),
+      data: withGapBreaks(points, s),
     })
   })
 

@@ -144,4 +144,41 @@ describe('GaugeChartWidget', () => {
     expect(wrapper.find('.circular-gauge-fill').exists()).toBe(false)
     expect(wrapper.find('.circular-gauge-value').text()).toBe('Unavailable')
   })
+
+  describe('dial', () => {
+    const dialOptions = (wrapper) =>
+      wrapper.findAllComponents({ name: 'VChart' }).map((c) => c.props('option'))
+
+    it('fills each dial in the zone colour at its value, the zones as a band outside', () => {
+      items.value = [item('CPU %', 2.15), item('Root FS used %', 89.82)]
+      const [cpu, rootFs] = dialOptions(mountWidget({ ...STORAGE, gaugeType: 0 }))
+
+      expect(cpu.series).toHaveLength(2)
+      expect(cpu.series[1].progress.itemStyle.color).toBe(getStatusHexColor(0))
+      expect(rootFs.series[1].progress.itemStyle.color).toBe(getStatusHexColor(1))
+      expect(rootFs.series[0].axisLine.lineStyle.color.map(([, c]) => c)).toContain(
+        getStatusHexColor(4),
+      )
+      expect(rootFs.series[1].data).toEqual([{ value: 89.82, name: 'Root FS used %' }])
+    })
+
+    it('draws no zone band outside zone mode, filling in the chosen colour', () => {
+      items.value = [item('/', 40)]
+      const [dial] = dialOptions(
+        mountWidget({ ...STORAGE, gaugeType: 0, colorMode: 1, customColor: '#2563eb' }),
+      )
+      expect(dial.series).toHaveLength(1)
+      expect(dial.series[0].progress.itemStyle.color).toBe('#2563eb')
+    })
+
+    it('shows no arrow or fill for an unavailable value, and no name with the legend off', () => {
+      items.value = [item('/', 0, { unavailable: true })]
+      const [dial] = dialOptions(mountWidget({ ...STORAGE, gaugeType: 0, showLegend: false }))
+      const track = dial.series.at(-1)
+      expect(track.pointer.show).toBe(false)
+      expect(track.progress.show).toBe(false)
+      expect(track.detail.formatter()).toBe('Unavailable')
+      expect(track.title.show).toBe(false)
+    })
+  })
 })

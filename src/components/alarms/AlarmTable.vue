@@ -32,6 +32,7 @@ import { normalizeSeverity, normalizeState } from '@/utils/alarmDisplay'
 import { alarmExportRows } from '@/utils/alarmExport'
 import { downloadCsv, toCsv } from '@/utils/csvExport'
 import FormField from '@/components/common/FormField.vue'
+import FloatingControls from '@/components/common/FloatingControls.vue'
 
 const props = defineProps({
   alarms: { type: Array, default: () => [] },
@@ -44,6 +45,8 @@ const props = defineProps({
   ownerObjectId: { type: Number, default: null },
   /** Hosts showing several tables in one perspective (a dashboard) give each its own. */
   storageKey: { type: String, default: 'alarms' },
+  /** The toolbar floats over the table's top-right corner, collapsed, instead of taking a row. */
+  floatingToolbar: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['retry', 'refresh', 'open-details'])
@@ -272,6 +275,23 @@ const selectedAlarms = computed(() =>
   filteredAlarms.value.filter((alarm) => selectedIds.value.has(alarm.id)),
 )
 
+const isFiltered = computed(
+  () => !!filterState.value.text?.trim() || filterState.value.tokens?.length > 0,
+)
+
+// A floating toolbar stays open while rows are selected: their actions are in it.
+const toolbarHost = computed(() =>
+  props.floatingToolbar
+    ? {
+        storageKey: props.storageKey,
+        label: 'Alarm controls',
+        badge: isFiltered.value,
+        badgeHint: `Filtered: ${filteredAlarms.value.length} of ${props.alarms.length} alarms`,
+        forceOpen: selectedAlarms.value.length > 0,
+      }
+    : { class: 'section-toolbar' },
+)
+
 function deselect(ids) {
   const next = new Set(selectedIds.value)
   for (const id of ids) next.delete(id)
@@ -424,11 +444,14 @@ function onActionsClick(event, rowData) {
   <div
     ref="containerRef"
     class="alarm-table-container"
-    :class="{ 'alarm-table-container--compact': compact }"
+    :class="{
+      'alarm-table-container--compact': compact,
+      'alarm-table-container--floating': floatingToolbar,
+    }"
   >
     <RefetchIndicator :is-fetching="isFetching && !isLoading" />
 
-    <div class="section-toolbar">
+    <component :is="floatingToolbar ? FloatingControls : 'div'" v-bind="toolbarHost">
       <SmartFilterInput
         v-model="filterState"
         :filter-defs="alarmFilterDefs"
@@ -475,7 +498,7 @@ function onActionsClick(event, rowData) {
           :columns="ALL_COLUMNS"
         />
       </div>
-    </div>
+    </component>
 
     <div v-if="isLoading" class="section-loading">
       <Skeleton v-for="i in 8" :key="i" height="2rem" class="mb-2" />
@@ -731,6 +754,18 @@ function onActionsClick(event, rowData) {
 
 .filter-input {
   width: 360px;
+}
+
+.alarm-table-container--floating {
+  position: relative;
+}
+
+.alarm-table-container--floating .filter-input {
+  width: 240px;
+}
+
+.alarm-table-container--floating .toolbar-actions {
+  margin-left: 0;
 }
 
 .alarm-table-container--compact .section-toolbar {

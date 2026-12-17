@@ -5,6 +5,7 @@ import {
   serializeDashboard,
   updateWidgetConfig,
   createWidget,
+  legacyFlowPositions,
 } from '@/utils/dashboardAdapters'
 import { ELEMENT_TYPES, ELEMENT_TYPE_BY_KEY } from '@/utils/dashboardElements'
 
@@ -105,6 +106,59 @@ describe('adaptApiDashboard', () => {
     expect(a).toMatchObject({ x: 0, y: 0, w: 2 })
     expect(b).toMatchObject({ x: 2, y: 0, w: 2 })
     expect(c).toMatchObject({ x: 0, y: 1, w: 2 })
+  })
+
+  it('puts the next element beside a taller one, in the cells it leaves free', () => {
+    // "ATM Network Status": a 2x3 map to the right of two 1x1 elements, then a 2x2 status map
+    // and a full-width alarm viewer.
+    const spans = [
+      { w: 1, h: 1 },
+      { w: 1, h: 1 },
+      { w: 2, h: 3 },
+      { w: 2, h: 2 },
+      { w: 4, h: 1 },
+    ]
+    expect(legacyFlowPositions(spans, 4)).toEqual([
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 2, y: 0 },
+      { x: 0, y: 1 },
+      { x: 0, y: 3 },
+    ])
+  })
+
+  it('skips cells a spanning element above still holds', () => {
+    const spans = [
+      { w: 1, h: 2 },
+      { w: 1, h: 1 },
+      { w: 1, h: 1 },
+      { w: 1, h: 1 },
+    ]
+    expect(legacyFlowPositions(spans, 2)).toEqual([
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+      { x: 0, y: 2 },
+    ])
+  })
+
+  it('saves in an order that legacy lays out the same way', () => {
+    const elements = [
+      [1, 1],
+      [1, 1],
+      [2, 3],
+      [2, 2],
+      [4, 1],
+    ].map(([horizontalSpan, verticalSpan]) => ({
+      type: 0,
+      layout: { horizontalSpan, verticalSpan },
+      data: {},
+    }))
+    const board = adaptApiDashboard(makeObj({ numColumns: 4, elements }))
+    const saved = serializeDashboard(board).elements.map((e) => e.layout)
+
+    const spans = saved.map((l) => ({ w: l.horizontalSpan, h: l.verticalSpan }))
+    expect(legacyFlowPositions(spans, 4)).toEqual(saved.map((l) => ({ x: l.gridX, y: l.gridY })))
   })
 
   it('prefers explicit gridX/gridY when every element has them', () => {
