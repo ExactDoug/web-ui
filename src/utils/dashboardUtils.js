@@ -60,11 +60,19 @@ function layoutBool(value, fallback) {
   return fallback
 }
 
+/** Missing means it grabs, as in legacy. */
+export function grabsVerticalSpace(widget) {
+  return layoutBool(widget.raw?.layout?.grabVerticalSpace, true)
+}
+
 function layoutNum(value, fallback) {
   if (value == null || value === '') return fallback
   const n = Number(value)
   return Number.isNaN(n) ? fallback : n
 }
+
+/** Track of a filling row the other rows left nothing; the canvas drops it with its gap. */
+export const COLLAPSED_ROW = '0px'
 
 /**
  * Legacy DashboardLayout.layout: when the rows that do not fill ask for more than the board has,
@@ -72,11 +80,12 @@ function layoutNum(value, fallback) {
  *
  * @param {number[]} sizes - px per row; changed in place
  * @param {number} availableHeight - px, gaps included
+ * @returns {boolean} true when they asked for more; legacy then leaves the filling rows nothing
  */
 function shrinkToFit(sizes, availableHeight) {
   const room = availableHeight - ROW_GAP * (sizes.length - 1)
   let extra = sizes.reduce((sum, size) => sum + size, 0) - room
-  if (extra <= 0) return
+  if (extra <= 0) return false
   const share = room / sizes.length
   for (let r = 0; r < sizes.length && extra > 0; r++) {
     if (sizes[r] <= share) continue
@@ -84,6 +93,7 @@ function shrinkToFit(sizes, availableHeight) {
     sizes[r] = Math.floor(sizes[r] - delta)
     extra -= delta
   }
+  return true
 }
 
 /**
@@ -103,6 +113,9 @@ function shrinkToFit(sizes, availableHeight) {
  *   more than that, so the row grows with it
  * @param {number} [options.availableHeight] - px of a board that is not scrollable; 0 while
  *   unmeasured, when rows that do not fill keep their full height
+ * @param {boolean} [options.editing] - rows that fill keep a card's floor, so every element
+ *   stays in reach; when viewing they have none and, as in legacy, get COLLAPSED_ROW when the
+ *   other rows take the whole board
  * @returns {string[]} one CSS track per row, top to bottom
  */
 export function computeRowTracks(
@@ -113,6 +126,7 @@ export function computeRowTracks(
     preferredHeight = () => 300,
     fitsContent = () => false,
     availableHeight = 0,
+    editing = false,
   } = {},
 ) {
   const rowCount = (widgets ?? []).reduce((max, w) => Math.max(max, w.y + w.h), 0)
@@ -154,9 +168,8 @@ export function computeRowTracks(
   const fill = Array.from({ length: rowCount }, () => FILL_UNTOUCHED)
 
   const entries = (widgets ?? []).map((w) => {
-    const layout = w.raw?.layout ?? {}
-    const grab = layoutBool(layout.grabVerticalSpace, true)
-    const hint = layoutNum(layout.heightHint, -1)
+    const grab = grabsVerticalSpace(w)
+    const hint = layoutNum(w.raw?.layout?.heightHint, -1)
     // A label without a hint is as tall as its text.
     const asks = grab ? 0 : hint > 0 ? hint : isInline(w) ? 0 : preferredHeight(w)
     return {
@@ -195,10 +208,13 @@ export function computeRowTracks(
     else if (rows.length) fill[rows[0]] = FILL_GROWS
   }
 
-  if (availableHeight > 0) shrinkToFit(hints, availableHeight)
+  const squeezed = availableHeight > 0 && shrinkToFit(hints, availableHeight)
 
   return fill.map((state, r) => {
-    if (state === FILL_GROWS) return `minmax(${floors[r]}px, 1fr)`
+    if (state === FILL_GROWS) {
+      if (editing) return `minmax(${floors[r]}px, 1fr)`
+      return squeezed && !hints[r] ? COLLAPSED_ROW : `minmax(${hints[r]}px, 1fr)`
+    }
     const min = Math.max(hints[r], floors[r])
     return min > 0 ? `minmax(${min}px, auto)` : 'auto'
   })

@@ -251,6 +251,8 @@ function gaugeToApi(config) {
  *   toApi(config, original) — fields merged over the original data
  *   backendReady — false when the WebAPI endpoint does not exist yet
  *   inline — no card chrome
+ *   frameless: no card chrome while it has no header (untitled, not editing), as its content
+ *     draws its own cards
  *   preferredHeight — px, or (widget) => px; legacy getPreferredHeight, default 300
  *   fitsContent — content may need more than preferredHeight (rows grow on scrollable boards)
  */
@@ -475,6 +477,7 @@ export const ELEMENT_TYPES = {
   7: {
     key: 'embedded-dashboard',
     fitsContent: true,
+    frameless: true,
     label: 'Embedded Dashboard',
     icon: 'pi pi-objects-column',
     color: '#3b82f6',

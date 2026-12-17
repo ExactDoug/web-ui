@@ -17,6 +17,8 @@ const SCROLL_EDGE = 48
 const SCROLL_STEP = 16
 const MIN_BOX = 24
 const MIN_EXTRA_ROW = 40
+/** px a resize has to change the height by to count; a sideways resize wobbles a little */
+const MIN_HEIGHT_CHANGE = 8
 
 function parsePx(tracks) {
   return (tracks.match(/[\d.]+px/g) ?? []).map((track) => parseFloat(track))
@@ -39,8 +41,19 @@ function parsePx(tracks) {
  * @param {number} options.gap - px between tracks
  * @param {(mutate: () => void, options?: { skip?: string }) => void} options.flip
  * @param {(layout: import('@/utils/dashboardGridEngine').GridItem[]) => void} options.onCommit
+ * @param {(id: string, height: number) => void} [options.onResize] - on releasing a resize that
+ *   changed the element's height: the px height it was dragged to, before onCommit
  */
-export function useDashboardGridEditor({ grid, scroller, layout, cols, gap, flip, onCommit }) {
+export function useDashboardGridEditor({
+  grid,
+  scroller,
+  layout,
+  cols,
+  gap,
+  flip,
+  onCommit,
+  onResize,
+}) {
   /** @type {import('vue').ShallowRef<{ id: string, kind: 'drag' | 'resize' } | null>} */
   const active = shallowRef(null)
   /** px, grid-relative: where the active element is drawn while it follows the pointer */
@@ -85,6 +98,7 @@ export function useDashboardGridEditor({ grid, scroller, layout, cols, gap, flip
     session.grabY = session.startY - rect.top
     session.toRight = rect.right - session.startX
     session.toBottom = rect.bottom - session.startY
+    session.startHeight = rect.height
     session.target = { x: item.x, y: item.y, w: item.w, h: item.h }
     session.started = true
     try {
@@ -176,12 +190,16 @@ export function useDashboardGridEditor({ grid, scroller, layout, cols, gap, flip
   function onPointerUp(event) {
     if (!session || event.pointerId !== session.pointerId) return
     const started = session.started
+    const height = session.kind === 'resize' && box.value ? Math.round(box.value.height) : null
+    const resized = height !== null && Math.abs(height - session.startHeight) >= MIN_HEIGHT_CHANGE
+    const id = session.id
     stop()
     if (!started) return
     flip(() => {
       active.value = null
       box.value = null
       frozen.value = null
+      if (resized) onResize?.(id, height)
       onCommit(layout.value)
     })
   }

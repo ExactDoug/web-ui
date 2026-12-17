@@ -66,8 +66,6 @@ const {
   computed(() => (isCycle.value || depthExceeded.value ? null : activeDashboardId.value)),
 )
 
-// px: the canvas's padding around the embedded grid, top and bottom.
-const CANVAS_PADDING = 16
 const MIN_HEIGHT = 300
 
 // Where the enclosing row is sized by its elements, legacy gives an embedded dashboard its own
@@ -80,7 +78,7 @@ const naturalHeight = computed(() => {
     (widget) => getTypeDef(widget.type).inline === true,
     { scrollable: true, preferredHeight: preferredHeightOf, fitsContent: fitsContentOf },
   )
-  return Math.max(MIN_HEIGHT, tracksHeight(tracks) + CANVAS_PADDING)
+  return Math.max(MIN_HEIGHT, tracksHeight(tracks))
 })
 </script>
 

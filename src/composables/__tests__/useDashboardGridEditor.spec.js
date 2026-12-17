@@ -38,6 +38,7 @@ function setup(layoutItems) {
   }
   const flip = vi.fn((mutate) => mutate())
   const onCommit = vi.fn()
+  const onResize = vi.fn()
   let editor
   const wrapper = mount(
     defineComponent({
@@ -50,12 +51,13 @@ function setup(layoutItems) {
           gap: 8,
           flip,
           onCommit,
+          onResize,
         })
         return () => h('div')
       },
     }),
   )
-  return { editor, layout, flip, onCommit, wrapper }
+  return { editor, layout, flip, onCommit, onResize, wrapper }
 }
 
 function press(editor, kind, id, element, clientX, clientY) {
@@ -146,6 +148,37 @@ describe('useDashboardGridEditor', () => {
       item('b', 1, 0, 2, 2),
       item('c', 0, 2, 4, 1),
     ])
+  })
+
+  it('reports the height a resize dragged the element to, before committing', () => {
+    mounted = setup(BOARD)
+    const { editor, onCommit, onResize } = mounted
+    press(editor, 'resize', 'b', fakeElement(rect(252, 0, 244, 100)), 496, 100)
+    pointer('pointermove', 748, 138)
+    pointer('pointerup', 748, 138)
+
+    expect(onResize).toHaveBeenCalledWith('b', 138)
+    expect(onResize.mock.invocationCallOrder[0]).toBeLessThan(onCommit.mock.invocationCallOrder[0])
+  })
+
+  it('reports no height for a sideways resize that wobbles a few px', () => {
+    mounted = setup(BOARD)
+    const { editor, onCommit, onResize } = mounted
+    press(editor, 'resize', 'b', fakeElement(rect(252, 0, 244, 100)), 496, 100)
+    pointer('pointermove', 748, 104)
+    pointer('pointerup', 748, 104)
+
+    expect(onResize).not.toHaveBeenCalled()
+    expect(onCommit).toHaveBeenCalled()
+  })
+
+  it('reports no height for a drag', () => {
+    mounted = setup(BOARD)
+    press(mounted.editor, 'drag', 'a', fakeElement(rect(0, 0, 244, 100)), 50, 20)
+    pointer('pointermove', 310, 200)
+    pointer('pointerup', 310, 200)
+
+    expect(mounted.onResize).not.toHaveBeenCalled()
   })
 
   it('ignores a press with another mouse button', () => {

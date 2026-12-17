@@ -4,6 +4,7 @@ import Button from 'primevue/button'
 import { readableTextOn } from '@/utils/colorUtils'
 import { getTypeDef } from '@/utils/dashboardElements'
 import { useInViewport } from '@/composables/useInViewport'
+import { provideNaturalHeight } from '@/composables/useNaturalHeight'
 import { provideWidgetActive } from '@/composables/useWidgetActive'
 import { provideWidgetEditing } from '@/composables/useWidgetEditing'
 import { WIDGET_COMPONENTS } from './widgetRegistry'
@@ -13,13 +14,15 @@ const props = defineProps({
   editMode: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['remove', 'settings', 'update-config'])
+const emit = defineEmits(['remove', 'settings', 'update-config', 'natural-height'])
 
 // Off-screen widgets stop refreshing; each widget ANDs the flag into its query's `enabled`.
 // `initial: true`: the first load still happens, and false would blank a visible widget until
 // the observer's first callback.
 const root = ref(null)
 provideWidgetActive(useInViewport(root, { initial: true }))
+
+provideNaturalHeight(root, (px) => emit('natural-height', props.widget.id, px))
 
 // Widgets with their own controls (the status map's layout and sort) change their config here
 // while editing; the canvas applies it to its working copy.
@@ -38,6 +41,9 @@ const isInline = computed(() => typeDef.value.inline === true)
 
 // As in legacy, untitled widgets have no header outside edit mode, where it is the drag handle.
 const showHeader = computed(() => !isInline.value && (props.editMode || !!title.value))
+
+// A title keeps the frame: it then marks a group.
+const isFrameless = computed(() => typeDef.value.frameless === true && !showHeader.value)
 
 const headerStyle = computed(() => {
   const cfg = props.widget.config ?? {}
@@ -61,7 +67,7 @@ const placeholderNote = computed(() =>
   <div
     ref="root"
     class="dashboard-widget"
-    :class="{ 'edit-mode': editMode, 'is-inline': isInline }"
+    :class="{ 'edit-mode': editMode, 'is-inline': isInline, 'is-frameless': isFrameless }"
   >
     <div
       v-if="showHeader"
@@ -199,6 +205,17 @@ const placeholderNote = computed(() =>
 }
 
 .dashboard-widget.is-inline .widget-body {
+  padding: 0;
+}
+
+.dashboard-widget.is-frameless {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+}
+
+/* Child only: the cards of the embedded board are DashboardWidgets too. */
+.dashboard-widget.is-frameless > .widget-body {
   padding: 0;
 }
 

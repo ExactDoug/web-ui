@@ -153,7 +153,7 @@ describe('computeRowTracks', () => {
       [w({ y: 0, grab: false, inline: true, type: 'label' }), w({ y: 1 }), w({ y: 2 })],
       isInline,
     )
-    expect(tracks).toEqual(['auto', 'minmax(60px, 1fr)', 'minmax(60px, 1fr)'])
+    expect(tracks).toEqual(['auto', 'minmax(0px, 1fr)', 'minmax(0px, 1fr)'])
   })
 
   it('reads grabVerticalSpace when the API sends it as a string', () => {
@@ -162,13 +162,13 @@ describe('computeRowTracks', () => {
       isInline,
     )
     expect(label).toBe('auto')
-    expect(chart).toBe('minmax(60px, 1fr)')
+    expect(chart).toBe('minmax(0px, 1fr)')
   })
 
   it('treats a missing grabVerticalSpace as grabbing', () => {
     const widget = w({ y: 0 })
     delete widget.raw.layout.grabVerticalSpace
-    expect(computeRowTracks([widget], isInline)).toEqual(['minmax(60px, 1fr)'])
+    expect(computeRowTracks([widget], isInline)).toEqual(['minmax(0px, 1fr)'])
   })
 
   it("gives a non-grabbing card its preferred height, a label only its text's", () => {
@@ -187,7 +187,40 @@ describe('computeRowTracks', () => {
       isInline,
       { preferredHeight: () => 300, availableHeight: 1100 },
     )
-    expect(tracks).toEqual(['minmax(60px, 1fr)', 'minmax(300px, auto)', 'minmax(300px, auto)'])
+    expect(tracks).toEqual(['minmax(0px, 1fr)', 'minmax(300px, auto)', 'minmax(300px, auto)'])
+  })
+
+  describe('when the rows that do not fill ask for more than the board has', () => {
+    // The same board with the status map at the height of its whole tile grid: 1134 px of room
+    // once the two gaps are out, 1400 asked, so the map gives up 266.
+    const board = [
+      w({ y: 0 }),
+      w({ y: 1, grab: false, type: 'status-map' }),
+      w({ y: 2, grab: false }),
+    ]
+    const options = {
+      preferredHeight: (widget) => (widget.type === 'status-map' ? 1100 : 300),
+      availableHeight: 1150,
+    }
+
+    it('leaves the filling row nothing, as legacy does', () => {
+      expect(computeRowTracks(board, isInline, options)).toEqual([
+        '0px',
+        'minmax(834px, auto)',
+        'minmax(300px, auto)',
+      ])
+    })
+
+    it('keeps the filling row in reach while editing', () => {
+      expect(computeRowTracks(board, isInline, { ...options, editing: true })[0]).toBe(
+        'minmax(60px, 1fr)',
+      )
+    })
+
+    it('keeps a filling row that a fixed element shares', () => {
+      const shared = [...board, { ...w({ y: 0, grab: false, heightHint: 100 }), x: 1 }]
+      expect(computeRowTracks(shared, isInline, options)[0]).toBe('minmax(100px, 1fr)')
+    })
   })
 
   it('shrinks rows taller than an even share when the board is too short, as legacy does', () => {
@@ -216,9 +249,7 @@ describe('computeRowTracks', () => {
   })
 
   it('ignores heightHint on a grabbing element, as the legacy layout does', () => {
-    expect(computeRowTracks([w({ y: 0, heightHint: 300 })], isInline)).toEqual([
-      'minmax(60px, 1fr)',
-    ])
+    expect(computeRowTracks([w({ y: 0, heightHint: 300 })], isInline)).toEqual(['minmax(0px, 1fr)'])
   })
 
   it('splits a multi-row heightHint across its rows, net of the gaps', () => {
@@ -236,7 +267,7 @@ describe('computeRowTracks', () => {
       isInline,
     )
     expect(tracks[0]).toBe('minmax(60px, auto)')
-    expect(tracks[1]).toBe('minmax(60px, 1fr)')
+    expect(tracks[1]).toBe('minmax(0px, 1fr)')
   })
 
   it('falls back to its first row when every row of a multi-row grabber is content-sized', () => {
@@ -248,7 +279,7 @@ describe('computeRowTracks', () => {
       ],
       isInline,
     )
-    expect(tracks[0]).toBe('minmax(60px, 1fr)')
+    expect(tracks[0]).toBe('minmax(0px, 1fr)')
     expect(tracks[1]).toBe('minmax(60px, auto)')
   })
 

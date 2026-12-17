@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import ProgressSpinner from 'primevue/progressspinner'
 import StatusMapFlat from '@/components/objects/StatusMapFlat.vue'
@@ -13,6 +13,7 @@ import { flattenUnique } from '@/utils/statusMapObjects'
 import { objectTarget } from '@/utils/routeTargets'
 import { useEffectiveObjectId } from '@/composables/useDashboardContext'
 import { useWidgetEditing } from '@/composables/useWidgetEditing'
+import { useNaturalHeight } from '@/composables/useNaturalHeight'
 
 const EXCLUDED_CLASSES = new Set(['Interface'])
 
@@ -46,6 +47,14 @@ const objectCount = computed(() => flattenUnique(tree.value).length)
 const { editMode, updateConfig } = useWidgetEditing()
 const layoutMode = computed(() => props.widget.config?.displayMode ?? 'flat')
 const sortBy = computed(() => props.widget.config?.sortBy ?? 'status')
+
+// The tile layouts have a height of their own; the charts fill what they get.
+const TILE_LAYOUTS = new Set(['flat', 'honeycomb', 'grouped'])
+const hasOwnHeight = computed(() => TILE_LAYOUTS.has(layoutMode.value))
+
+const scrollerRef = ref(null)
+const tilesRef = ref(null)
+useNaturalHeight(scrollerRef, tilesRef)
 
 /** Also the ctrl/middle-click "open in new tab" target. */
 function objectTargetFor(id) {
@@ -81,28 +90,30 @@ function navigateToObject(id) {
       <div v-if="isLoading" class="widget-loading">
         <ProgressSpinner style="width: 1.5rem; height: 1.5rem" stroke-width="3" />
       </div>
-      <div v-else class="widget-content">
-        <StatusMapFlat
-          v-if="layoutMode === 'flat'"
-          :tree="tree"
-          :sort-by="sortBy"
-          :target-for="objectTargetFor"
-          @navigate="navigateToObject"
-        />
-        <StatusMapHoneycomb
-          v-if="layoutMode === 'honeycomb'"
-          :tree="tree"
-          :sort-by="sortBy"
-          :target-for="objectTargetFor"
-          @navigate="navigateToObject"
-        />
-        <StatusMapGrouped
-          v-if="layoutMode === 'grouped'"
-          :tree="tree"
-          :root-name="widget.config?.title ?? ''"
-          :target-for="objectTargetFor"
-          @navigate="navigateToObject"
-        />
+      <div v-else ref="scrollerRef" class="widget-content">
+        <div v-if="hasOwnHeight" ref="tilesRef">
+          <StatusMapFlat
+            v-if="layoutMode === 'flat'"
+            :tree="tree"
+            :sort-by="sortBy"
+            :target-for="objectTargetFor"
+            @navigate="navigateToObject"
+          />
+          <StatusMapHoneycomb
+            v-if="layoutMode === 'honeycomb'"
+            :tree="tree"
+            :sort-by="sortBy"
+            :target-for="objectTargetFor"
+            @navigate="navigateToObject"
+          />
+          <StatusMapGrouped
+            v-if="layoutMode === 'grouped'"
+            :tree="tree"
+            :root-name="widget.config?.title ?? ''"
+            :target-for="objectTargetFor"
+            @navigate="navigateToObject"
+          />
+        </div>
         <StatusMapSunburst
           v-if="layoutMode === 'sunburst'"
           :tree="tree"

@@ -45,7 +45,10 @@ const props = defineProps({
   ownerObjectId: { type: Number, default: null },
   /** Hosts showing several tables in one perspective (a dashboard) give each its own. */
   storageKey: { type: String, default: 'alarms' },
-  /** The toolbar floats over the table's top-right corner, collapsed, instead of taking a row. */
+  /**
+   * The toolbar floats over the table's top-right corner, collapsed, instead of taking a row,
+   * and the pager is one short line.
+   */
   floatingToolbar: { type: Boolean, default: false },
 })
 
@@ -522,7 +525,7 @@ function onActionsClick(event, rowData) {
       :page-size="100"
       :page-size-options="[10, 20, 50, 100, 500]"
       :storage-key="storageKey"
-      :compact="compact"
+      :compact="compact || floatingToolbar"
       :reorderable="!compact"
       :selectable="!compact"
       :selected-ids="selectedIds"
