@@ -452,34 +452,41 @@ export function useDciTableValue(objectId, dciId, options = {}) {
   })
 }
 
+const DEFAULT_HISTORY_SECONDS = 24 * 60 * 60
+
 /**
- * Shared with prefetching callers, so both land in the same cache entry.
+ * Shared with prefetching callers, so both land in the same cache entry. The whole window: a
+ * numeric DCI comes back as avg/min/max buckets (or a coarser tier), a string DCI as its samples.
+ * Rows come newest first.
  *
  * @param {number} objectId
  * @param {number} dciId
  * @param {object} [options]
  * @param {number} [options.timeRangeSeconds] - the last 24h when omitted
  * @param {number|null} [options.endAt] - Unix seconds; null means "now"
+ * @param {string} [options.column] - table DCI: the history of this column's cell
+ * @param {string} [options.instance] - table DCI: in the row with this instance
  */
-export function dciHistoryQuery(objectId, dciId, { timeRangeSeconds, endAt } = {}) {
-  const rangeSeconds = timeRangeSeconds || 24 * 60 * 60
+export function dciHistoryQuery(
+  objectId,
+  dciId,
+  { timeRangeSeconds, endAt, column, instance } = {},
+) {
+  const rangeSeconds = timeRangeSeconds || DEFAULT_HISTORY_SECONDS
   const end = endAt ?? null
+  const cell = column ? { column, instance: instance ?? '' } : null
   return {
-    queryKey: [...objectKeys.dciHistory(objectId, dciId, rangeSeconds), end],
+    queryKey: [...objectKeys.dciHistory(objectId, dciId, rangeSeconds), end, cell],
     queryFn: () => {
       const timeTo = end ?? Math.floor(Date.now() / 1000)
-      return objectsApi.getDciHistory(objectId, dciId, {
-        timeFrom: timeTo - rangeSeconds,
-        timeTo,
-        maxRows: 500,
-      })
+      const time = { preset: 'custom', from: timeTo - rangeSeconds, to: timeTo }
+      return objectsApi.getDciHistory(objectId, dciId, { ...buildHistoryParams({ time }), ...cell })
     },
     ...MODERATE_TIER,
   }
 }
 
 /**
- * Up to 500 points.
  * @param {import('vue').MaybeRefOrGetter} objectId
  * @param {import('vue').MaybeRefOrGetter} dciId
  * @param {object} [options]
@@ -487,16 +494,22 @@ export function dciHistoryQuery(objectId, dciId, { timeRangeSeconds, endAt } = {
  * @param {import('vue').MaybeRefOrGetter<number>} [options.timeRangeSeconds]
  * @param {import('vue').MaybeRefOrGetter<number|null>} [options.endAt] - Unix seconds; null
  *   means "now"
+ * @param {import('vue').MaybeRefOrGetter<string>} [options.column] - table DCI cell
+ * @param {import('vue').MaybeRefOrGetter<string>} [options.instance] - table DCI cell
  * @param {number} [options.refetchInterval] - ms
+ * @returns the query, plus `timeWindow` ({ from, to } in ms): the span a chart's time axis
+ *   covers, even where the DCI has no samples
  */
 export function useDciHistory(objectId, dciId, options = {}) {
   const query = computed(() =>
     dciHistoryQuery(toValue(objectId), toValue(dciId), {
       timeRangeSeconds: toValue(options.timeRangeSeconds),
       endAt: toValue(options.endAt),
+      column: toValue(options.column),
+      instance: toValue(options.instance),
     }),
   )
-  return useQuery({
+  const result = useQuery({
     queryKey: computed(() => query.value.queryKey),
     queryFn: () => query.value.queryFn(),
     enabled: computed(
@@ -505,6 +518,14 @@ export function useDciHistory(objectId, dciId, options = {}) {
     ...MODERATE_TIER,
     ...(options.refetchInterval ? { refetchInterval: options.refetchInterval } : {}),
   })
+  // A window ending "now" was resolved when the request ran, so it ends when the data arrived.
+  const timeWindow = computed(() => {
+    const endAt = toValue(options.endAt)
+    const to = endAt != null ? endAt * 1000 : result.dataUpdatedAt.value || Date.now()
+    const seconds = toValue(options.timeRangeSeconds) || DEFAULT_HISTORY_SECONDS
+    return { from: to - seconds * 1000, to }
+  })
+  return { ...result, timeWindow }
 }
 
 /**

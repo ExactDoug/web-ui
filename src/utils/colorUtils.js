@@ -1,6 +1,7 @@
 // The server stores colors as 0x00BBGGRR integers (red in the low byte). Configs carry them as
 // '0x' + toHexString(int), without leading zeroes: '0x8000' is green. Always parse to an
 // integer and swap the bytes; never paste the digits onto '#'.
+import { contrastRatio, relativeLuminance } from '@/utils/iconImageAnalysis'
 
 /**
  * @param {number} n
@@ -59,6 +60,52 @@ export function parseConfigColor(value) {
   }
   if (/^-?\d+$/.test(s)) return bgrIntToHex(parseInt(s, 10))
   return null
+}
+
+/**
+ * Dashboard title and label colors are CSS definitions, read as legacy
+ * ColorConverter.parseColorDefinition does: here '0x' is RGB, not BGR.
+ * @param {string | null | undefined} value
+ * @returns {string | null} '#rrggbb', or a CSS color name
+ */
+export function parseColorDefinition(value) {
+  if (value == null) return null
+  const s = String(value).trim().toLowerCase()
+  const hex = /^(?:0x|#)([0-9a-f]{1,6})$/.exec(s)
+  if (hex) return '#' + hex[1].padStart(6, '0')
+  const rgb = /^rgb\((\d+),(\d+),(\d+)\)/.exec(s.replace(/\s/g, ''))
+  if (rgb) {
+    const channels = rgb.slice(1).map(Number)
+    if (channels.some((c) => c > 255)) return null
+    return '#' + channels.map((c) => c.toString(16).padStart(2, '0')).join('')
+  }
+  return /^[a-z]+$/.test(s) ? s : null
+}
+
+/**
+ * The form legacy writes for title and label colors.
+ * @param {string | null} color - '#rgb', '#rrggbb' or a CSS color name
+ * @returns {string | null}
+ */
+export function toColorDefinition(color) {
+  if (!color) return null
+  const s = String(color).trim().toLowerCase()
+  const hex = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/.exec(s)
+  if (hex) return '#' + expandHex(hex[1])
+  return /^[a-z]+$/.test(s) ? s : null
+}
+
+/**
+ * Black or white, whichever has more contrast on the background.
+ * @param {string | null} background - '#rrggbb'
+ * @returns {string | null} null when the background is not a hex color
+ */
+export function readableTextOn(background) {
+  const hex = /^#([0-9a-f]{6})$/i.exec(background ?? '')
+  if (!hex) return null
+  const n = parseInt(hex[1], 16)
+  const luminance = relativeLuminance(n >> 16, (n >> 8) & 0xff, n & 0xff)
+  return contrastRatio(luminance, 0) >= contrastRatio(luminance, 1) ? '#000000' : '#ffffff'
 }
 
 /**

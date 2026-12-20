@@ -5,6 +5,7 @@
  */
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
 import Button from 'primevue/button'
+import Skeleton from 'primevue/skeleton'
 import { renderCommentsMarkdown } from '@/utils/commentsUtils'
 import {
   confirmationLabels,
@@ -21,14 +22,17 @@ const props = defineProps({
   pendingQuestion: { type: Object, default: null },
   currentTool: { type: String, default: null },
   error: { type: String, default: null },
+  /** A saved chat is being read. */
+  loading: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['answer'])
 
 const scrollEl = ref(null)
 
+// The array is replaced on every change, so opening another chat of the same length scrolls too.
 watch(
-  () => [props.messages.length, props.isThinking, props.pendingQuestion, props.error],
+  () => [props.messages, props.isThinking, props.pendingQuestion, props.error],
   () => {
     nextTick(() => {
       if (scrollEl.value) scrollEl.value.scrollTop = scrollEl.value.scrollHeight
@@ -75,13 +79,20 @@ function answer(payload) {
 <template>
   <div ref="scrollEl" class="ai-messages">
     <div class="ai-messages-column">
-      <div v-if="messages.length === 0 && !isThinking" class="ai-empty-state">
+      <div v-if="loading" class="ai-loading" aria-busy="true">
+        <Skeleton width="45%" height="2.25rem" class="ai-loading-user" />
+        <Skeleton width="80%" height="4.5rem" />
+        <Skeleton width="35%" height="2.25rem" class="ai-loading-user" />
+        <Skeleton width="70%" height="3.5rem" />
+      </div>
+
+      <div v-else-if="messages.length === 0 && !isThinking" class="ai-empty-state">
         <i class="pi pi-sparkles ai-empty-icon" />
         <p>Ask me anything about your network infrastructure.</p>
       </div>
 
       <div
-        v-for="msg in messages"
+        v-for="msg in loading ? [] : messages"
         :key="msg.id"
         class="ai-bubble-wrap"
         :class="`ai-bubble-wrap--${msg.role}`"
@@ -171,6 +182,16 @@ function answer(payload) {
   min-height: 100%;
   max-width: var(--ai-chat-column-width, none);
   margin: 0 auto;
+}
+
+.ai-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ai-loading-user {
+  align-self: flex-end;
 }
 
 .ai-empty-state {

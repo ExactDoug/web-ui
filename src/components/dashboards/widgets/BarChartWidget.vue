@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { use } from 'echarts/core'
 import { BarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
@@ -12,6 +12,7 @@ import { buildBarOption } from '@/utils/chartOptions'
 import { useWidgetDrillDown } from '@/composables/useWidgetDrillDown'
 import { useChartItems } from '@/composables/useChartItems'
 import { useChartLegend } from '@/composables/useChartLegend'
+import { useElementSize } from '@/composables/useElementSize'
 
 use([BarChart, GridComponent, TooltipComponent, CanvasRenderer])
 
@@ -42,6 +43,9 @@ const {
   showPercentInLegend,
 } = useChartLegend(cfg, items, theme)
 
+const plotRef = ref(null)
+const { width: plotWidth } = useElementSize(plotRef)
+
 const chartOption = computed(() =>
   buildBarOption({
     items: items.value,
@@ -49,6 +53,7 @@ const chartOption = computed(() =>
     tube: isTube.value,
     theme,
     valueFormatter: formatWithMultiplier,
+    plotWidth: plotWidth.value,
   }),
 )
 </script>
@@ -72,6 +77,7 @@ const chartOption = computed(() =>
     </div>
     <template v-else>
       <div
+        ref="plotRef"
         class="chart-wrap"
         :class="{ 'chart-wrap--clickable': hasDrillDown }"
         v-bind="drillDownBindings"

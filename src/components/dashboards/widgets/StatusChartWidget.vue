@@ -1,19 +1,23 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { use } from 'echarts/core'
 import { BarChart } from 'echarts/charts'
-import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components'
+import { GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import VChart from 'vue-echarts'
 import QueryErrorState from '@/components/common/QueryErrorState.vue'
-import { useObjectChildren } from '@/queries/useObjectQueries'
+import ChartValueLegend from '@/components/common/ChartValueLegend.vue'
+import { useObjectSubTree } from '@/queries/useObjectQueries'
 import { getStatusInfo, getStatusHexColor } from '@/utils/objectUtils'
 import { useChartTheme } from '@/utils/chartTheme'
 import { buildBarOption } from '@/utils/chartOptions'
+import { countDeviceStatuses } from '@/utils/statusMapObjects'
 import { useWidgetDrillDown } from '@/composables/useWidgetDrillDown'
+import { useChartLegend } from '@/composables/useChartLegend'
+import { useElementSize } from '@/composables/useElementSize'
 import { useEffectiveObjectId } from '@/composables/useDashboardContext'
 
-use([BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
+use([BarChart, GridComponent, TooltipComponent, CanvasRenderer])
 
 const props = defineProps({
   widget: { type: Object, required: true },
@@ -26,35 +30,46 @@ const objectId = computed(() => effectiveObjectId.value || null)
 const theme = useChartTheme()
 const { hasDrillDown, drillDownBindings } = useWidgetDrillDown(cfg)
 
-const { data: children, isLoading, isError, error, refetch } = useObjectChildren(objectId)
+const { data: subTree, isLoading, isError, error, refetch } = useObjectSubTree(objectId)
 
-// Count children per status (0 Normal … 4 Critical, 5+ folded into Unknown)
-const items = computed(() => {
-  const counts = new Map()
-  for (const child of children.value ?? []) {
-    const status = child.status >= 0 && child.status <= 4 ? child.status : 5
-    counts.set(status, (counts.get(status) ?? 0) + 1)
-  }
-  return [...counts.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([status, count]) => ({
-      name: getStatusInfo(status).label,
-      value: count,
-      color: getStatusHexColor(status),
-    }))
-})
+const items = computed(() =>
+  countDeviceStatuses(subTree.value).map(({ status, count }) => ({
+    name: getStatusInfo(status).label,
+    value: count,
+    color: getStatusHexColor(status),
+  })),
+)
+
+// Legacy ObjectStatusChartElement: always on the right, with value and share of the total.
+const legendCfg = computed(() => ({
+  showLegend: cfg.value.showLegend !== false,
+  extendedLegend: true,
+  legendPosition: 'right',
+  showPercentInLegend: true,
+}))
+const { rootRef, legendItems, showLegend, legendExtended, legendPlace, legendOnSide } =
+  useChartLegend(legendCfg, items, theme)
+
+const plotRef = ref(null)
+const { width: plotWidth } = useElementSize(plotRef)
 
 const chartOption = computed(() =>
   buildBarOption({
     items: items.value,
     transposed: cfg.value.transposed === true,
     theme,
+    valueFormatter: (v) => String(Math.round(v)),
+    plotWidth: plotWidth.value,
   }),
 )
 </script>
 
 <template>
-  <div class="status-chart-widget">
+  <div
+    ref="rootRef"
+    class="status-chart-widget"
+    :class="{ 'status-chart-widget--legend-side': legendOnSide }"
+  >
     <div v-if="!objectId" class="chart-state">
       <i class="pi pi-chart-bar" />
       <span>No root object configured</span>
@@ -66,27 +81,37 @@ const chartOption = computed(() =>
     <div v-else-if="isError" class="chart-state chart-state--error">
       <QueryErrorState :error="error" message="Failed to load object status" @retry="refetch" />
     </div>
-    <div v-else-if="items.length === 0" class="chart-state">
-      <i class="pi pi-chart-bar" />
-      <span>No child objects</span>
-    </div>
-    <div
-      v-else
-      class="chart-wrap"
-      :class="{ 'chart-wrap--clickable': hasDrillDown }"
-      v-bind="drillDownBindings"
-    >
-      <VChart class="chart" :option="chartOption" autoresize />
-    </div>
+    <template v-else>
+      <div
+        ref="plotRef"
+        class="chart-wrap"
+        :class="{ 'chart-wrap--clickable': hasDrillDown }"
+        v-bind="drillDownBindings"
+      >
+        <VChart class="chart" :option="chartOption" autoresize />
+      </div>
+      <ChartValueLegend
+        v-if="showLegend"
+        :items="legendItems"
+        :place="legendPlace"
+        :extended="legendExtended"
+        show-percent
+      />
+    </template>
   </div>
 </template>
 
 <style scoped>
 .status-chart-widget {
   display: flex;
+  flex-direction: column;
   height: 100%;
   min-height: 0;
   overflow: hidden;
+}
+
+.status-chart-widget--legend-side {
+  flex-direction: row;
 }
 
 .chart-wrap {

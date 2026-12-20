@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import GeoMapCanvas from '@/components/network-maps/GeoMapCanvas.vue'
 import QueryErrorState from '@/components/common/QueryErrorState.vue'
+import WheelZoomGate from '@/components/common/WheelZoomGate.vue'
 import { useObjectSubTree, useObjectsByIds } from '@/queries/useObjectQueries'
 import { useEffectiveObjectId } from '@/composables/useDashboardContext'
 
@@ -66,7 +67,9 @@ const hasLocatedObjects = computed(() => mapData.value.elements.length > 0)
       <span>No objects with a location found under this object</span>
     </div>
     <div v-else class="geo-canvas-wrap">
-      <GeoMapCanvas :map-data="mapData" />
+      <WheelZoomGate>
+        <GeoMapCanvas :map-data="mapData" />
+      </WheelZoomGate>
     </div>
   </div>
 </template>

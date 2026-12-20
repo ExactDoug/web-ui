@@ -9,6 +9,10 @@ export const EXTENDED_LEGEND_MIN_HEIGHT = 160
 export const SIDE_LEGEND_MIN_WIDTH = 320
 export const SIDE_EXTENDED_LEGEND_MIN_WIDTH = 520
 
+/** Hover text of a legend entry marked "(unavailable)": a DCI the server did not serve. */
+export const UNAVAILABLE_HINT =
+  'The server could not read this DCI: it may have been deleted, or you may have no access to it.'
+
 const POSITIONS = ['top', 'bottom', 'left', 'right']
 
 function horizontalEdge(position) {
@@ -23,8 +27,6 @@ function horizontalEdge(position) {
  * @param {boolean} opts.extendedLegend
  * @param {number} opts.seriesCount
  * @param {string} [opts.position]
- * @param {boolean} [opts.hideSingleSeriesLegend] - false where a one-series legend was asked
- *   for explicitly ("Always show legend")
  * @returns {{ mode: 'none'|'plain'|'extended', place: 'top'|'bottom'|'left'|'right' }}
  */
 export function resolveLegendLayout({
@@ -34,7 +36,6 @@ export function resolveLegendLayout({
   extendedLegend,
   seriesCount,
   position = 'bottom',
-  hideSingleSeriesLegend = true,
 }) {
   const wanted = POSITIONS.includes(position) ? position : 'bottom'
   const onSide = wanted === 'left' || wanted === 'right'
@@ -49,9 +50,6 @@ export function resolveLegendLayout({
       return { mode: 'extended', place: roomForSide ? wanted : horizontalEdge(wanted) }
     }
   }
-
-  // A one-series plain legend only repeats the widget title.
-  if (hideSingleSeriesLegend && seriesCount < 2) return { mode: 'none', place: wanted }
 
   const roomForSide = onSide && width >= SIDE_LEGEND_MIN_WIDTH
   return { mode: 'plain', place: roomForSide ? wanted : horizontalEdge(wanted) }

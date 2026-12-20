@@ -180,3 +180,153 @@ describe('DashboardCanvas widget config changes', () => {
     expect(saved[0].config.displayMode).toBe('flat')
   })
 })
+
+describe('DashboardCanvas edit mode on the view grid', () => {
+  const label = (id, y) => ({ id, type: 'label', x: 0, y, w: 12, h: 1, config: {}, raw: {} })
+  const card = (id, y) => ({ id, type: 'status-map', x: 0, y, w: 12, h: 2, config: {}, raw: {} })
+  const board = (...widgets) => ({ ...DASHBOARD, widgets })
+
+  function savedPositions(wrapper) {
+    const [saved] = wrapper.emitted('save').at(-1)
+    return Object.fromEntries(saved.map((w) => [w.id, w.y]))
+  }
+
+  it('sizes rows as in view mode, so it has no notice about rows evening out', () => {
+    const title = { ...label('w1', 0), raw: { layout: { grabVerticalSpace: false } } }
+    const wrapper = mountCanvas({ dashboard: board(title, card('w2', 1)) })
+    expect(wrapper.find('.static-grid').exists()).toBe(true)
+    expect(wrapper.find('.static-grid').attributes('style')).toContain('auto')
+    expect(wrapper.find('.reflow-notice').exists()).toBe(false)
+  })
+
+  it('keeps the widgets mounted when editing starts', async () => {
+    const wrapper = mountCanvas({ dashboard: board(label('w1', 0)), editMode: false })
+    const before = wrapper.findComponent({ name: 'DashboardWidgetStub' }).vm
+    await wrapper.setProps({ editMode: true })
+
+    const after = wrapper.findComponent({ name: 'DashboardWidgetStub' })
+    expect(after.vm).toBe(before)
+    expect(after.vm.$attrs['edit-mode']).toBe(true)
+  })
+
+  it('closes the gaps of the board when editing starts', async () => {
+    const wrapper = mountCanvas({
+      dashboard: board(label('w1', 0), label('w2', 3)),
+      editMode: false,
+    })
+    await wrapper.setProps({ editMode: true })
+    await buttonLabelled(wrapper, 'Save').trigger('click')
+
+    expect(savedPositions(wrapper)).toEqual({ w1: 0, w2: 1 })
+  })
+
+  it('closes the gap a removed widget leaves', async () => {
+    const wrapper = mountCanvas({
+      dashboard: board(label('w1', 0), label('w2', 1), label('w3', 2)),
+    })
+    wrapper.findAllComponents({ name: 'DashboardWidgetStub' })[1].vm.$emit('remove', 'w2')
+    await buttonLabelled(wrapper, 'Save').trigger('click')
+
+    expect(savedPositions(wrapper)).toEqual({ w1: 0, w3: 1 })
+  })
+})
+
+describe('DashboardCanvas when the rows that do not fill take the whole board', () => {
+  // A filling alarm viewer above a status map and a status chart that do not fill.
+  const fixed = { layout: { grabVerticalSpace: false } }
+  const BOARD = {
+    ...DASHBOARD,
+    cols: 1,
+    widgets: [
+      { id: 'alarms', type: 'alarm-viewer', x: 0, y: 0, w: 1, h: 1, config: {}, raw: {} },
+      { id: 'map', type: 'status-map', x: 0, y: 1, w: 1, h: 1, config: {}, raw: fixed },
+      { id: 'chart', type: 'status-chart', x: 0, y: 2, w: 1, h: 1, config: {}, raw: fixed },
+    ],
+  }
+
+  const widgetStubs = (wrapper) => wrapper.findAllComponents({ name: 'DashboardWidgetStub' })
+  const drawnIds = (wrapper) => widgetStubs(wrapper).map((stub) => stub.vm.$attrs.widget.id)
+
+  /** A 1150 px board; the map reports its whole tile grid. */
+  async function mountReported({ editMode = false, mapHeight = 1100 } = {}) {
+    const wrapper = mountCanvas({ dashboard: BOARD, editMode })
+    resizeGridArea(1150)
+    await wrapper.vm.$nextTick()
+    const map = widgetStubs(wrapper).find((stub) => stub.vm.$attrs.widget.id === 'map')
+    map.vm.$emit('natural-height', 'map', mapHeight)
+    await wrapper.vm.$nextTick()
+    return wrapper
+  }
+
+  it('drops the filling element and its row, as legacy leaves it nothing', async () => {
+    const wrapper = await mountReported()
+    expect(drawnIds(wrapper)).toEqual(['map', 'chart'])
+    const style = wrapper.find('.static-grid').attributes('style')
+    expect(style).toContain('grid-template-rows: minmax(834px, auto) minmax(300px, auto);')
+  })
+
+  it('moves the rows below up into the dropped row', async () => {
+    const wrapper = await mountReported()
+    const [mapCell] = wrapper.findAll('.static-grid-item')
+    expect(mapCell.attributes('style')).toContain('grid-row: 1 / span 1')
+  })
+
+  it('keeps the filling element while the map fits', async () => {
+    const wrapper = await mountReported({ mapHeight: 400 })
+    expect(drawnIds(wrapper)).toEqual(['alarms', 'map', 'chart'])
+  })
+
+  it('keeps the filling element in reach while editing', async () => {
+    const wrapper = await mountReported({ editMode: true })
+    expect(drawnIds(wrapper)).toEqual(['alarms', 'map', 'chart'])
+  })
+})
+
+describe('DashboardCanvas resizing an element', () => {
+  const element = (id, layout) => ({
+    id,
+    type: 'embedded-dashboard',
+    x: 0,
+    y: 0,
+    w: 12,
+    h: 1,
+    config: {},
+    raw: { layout },
+  })
+
+  function pointer(target, type, clientY) {
+    const event = new Event(type, { bubbles: true })
+    target.dispatchEvent(Object.assign(event, { button: 0, pointerId: 1, clientX: 0, clientY }))
+  }
+
+  /** Drags the element's resize corner 200 px down, then saves. */
+  async function resizedHint(widget, extra = {}) {
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    const wrapper = mountCanvas({ dashboard: { ...DASHBOARD, ...extra, widgets: [widget] } })
+    pointer(wrapper.find('.grid-item-resizer').element, 'pointerdown', 0)
+    pointer(window, 'pointermove', 200)
+    pointer(window, 'pointerup', 200)
+    await buttonLabelled(wrapper, 'Save').trigger('click')
+    vi.unstubAllGlobals()
+    const [saved] = wrapper.emitted('save').at(-1)
+    return saved[0].raw.layout.heightHint
+  }
+
+  it('sets the height hint of an element with a fixed height, which legacy keeps to', async () => {
+    const hint = await resizedHint(element('w1', { grabVerticalSpace: false, heightHint: 250 }))
+    expect(hint).toBe(200)
+  })
+
+  it('sets one on an element at its preferred height', async () => {
+    expect(await resizedHint(element('w1', { grabVerticalSpace: false }))).toBe(200)
+  })
+
+  it('leaves an element that fills its row without one', async () => {
+    expect(await resizedHint(element('w1', {}))).toBeUndefined()
+  })
+
+  it('sets one on any element of a scrollable board', async () => {
+    expect(await resizedHint(element('w1', {}), { scrollable: true })).toBe(200)
+  })
+})

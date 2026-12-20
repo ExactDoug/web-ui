@@ -7,6 +7,7 @@ import {
   collectDescendantGroups,
   computeRowTracks,
   hasContentSizedRows,
+  tracksHeight,
 } from '@/utils/dashboardUtils'
 
 describe('widgetsToLayout', () => {
@@ -64,6 +65,11 @@ describe('mergeLayout', () => {
     const layout = [{ i: 'w1', x: 0, y: 0, w: 2, h: 2 }]
     const result = mergeLayout(widgets, layout)
     expect(result[1]).toEqual(widgets[1])
+  })
+
+  it('keeps an unmoved widget as the same object', () => {
+    const layout = [{ i: 'w1', x: 0, y: 0, w: 2, h: 2 }]
+    expect(mergeLayout(widgets, layout)[0]).toBe(widgets[0])
   })
 
   it('returns same length as widgets input', () => {
@@ -147,7 +153,7 @@ describe('computeRowTracks', () => {
       [w({ y: 0, grab: false, inline: true, type: 'label' }), w({ y: 1 }), w({ y: 2 })],
       isInline,
     )
-    expect(tracks).toEqual(['auto', 'minmax(60px, 1fr)', 'minmax(60px, 1fr)'])
+    expect(tracks).toEqual(['auto', 'minmax(0px, 1fr)', 'minmax(0px, 1fr)'])
   })
 
   it('reads grabVerticalSpace when the API sends it as a string', () => {
@@ -156,21 +162,82 @@ describe('computeRowTracks', () => {
       isInline,
     )
     expect(label).toBe('auto')
-    expect(chart).toBe('minmax(60px, 1fr)')
+    expect(chart).toBe('minmax(0px, 1fr)')
   })
 
   it('treats a missing grabVerticalSpace as grabbing', () => {
     const widget = w({ y: 0 })
     delete widget.raw.layout.grabVerticalSpace
-    expect(computeRowTracks([widget], isInline)).toEqual(['minmax(60px, 1fr)'])
+    expect(computeRowTracks([widget], isInline)).toEqual(['minmax(0px, 1fr)'])
   })
 
-  it('floors a content-sized row holding a card widget but not an inline-only row', () => {
+  it("gives a non-grabbing card its preferred height, a label only its text's", () => {
     const tracks = computeRowTracks(
       [w({ y: 0, grab: false, inline: true, type: 'label' }), w({ y: 1, grab: false })],
       isInline,
     )
-    expect(tracks).toEqual(['auto', 'minmax(60px, auto)'])
+    expect(tracks).toEqual(['auto', 'minmax(300px, auto)'])
+  })
+
+  it('keeps a chart below a grabbing element at its preferred height', () => {
+    // "ATM Alarms And Conditions": a grabbing alarm viewer above a status map and a status
+    // chart that do not grab. The chart has no content height of its own.
+    const tracks = computeRowTracks(
+      [w({ y: 0 }), w({ y: 1, grab: false, type: 'status-map' }), w({ y: 2, grab: false })],
+      isInline,
+      { preferredHeight: () => 300, availableHeight: 1100 },
+    )
+    expect(tracks).toEqual(['minmax(0px, 1fr)', 'minmax(300px, auto)', 'minmax(300px, auto)'])
+  })
+
+  describe('when the rows that do not fill ask for more than the board has', () => {
+    // The same board with the status map at the height of its whole tile grid: 1134 px of room
+    // once the two gaps are out, 1400 asked, so the map gives up 266.
+    const board = [
+      w({ y: 0 }),
+      w({ y: 1, grab: false, type: 'status-map' }),
+      w({ y: 2, grab: false }),
+    ]
+    const options = {
+      preferredHeight: (widget) => (widget.type === 'status-map' ? 1100 : 300),
+      availableHeight: 1150,
+    }
+
+    it('leaves the filling row nothing, as legacy does', () => {
+      expect(computeRowTracks(board, isInline, options)).toEqual([
+        '0px',
+        'minmax(834px, auto)',
+        'minmax(300px, auto)',
+      ])
+    })
+
+    it('keeps the filling row in reach while editing', () => {
+      expect(computeRowTracks(board, isInline, { ...options, editing: true })[0]).toBe(
+        'minmax(60px, 1fr)',
+      )
+    })
+
+    it('keeps a filling row that a fixed element shares', () => {
+      const shared = [...board, { ...w({ y: 0, grab: false, heightHint: 100 }), x: 1 }]
+      expect(computeRowTracks(shared, isInline, options)[0]).toBe('minmax(100px, 1fr)')
+    })
+  })
+
+  it('shrinks rows taller than an even share when the board is too short, as legacy does', () => {
+    const board = [
+      w({ y: 0, grab: false }),
+      w({ y: 1, grab: false, heightHint: 100 }),
+      w({ y: 2, grab: false }),
+    ]
+    // 600 px less two 8 px gaps is 584, 194.67 a row; 700 asked, so 116 has to go: the first
+    // row down to the share, the last the remaining 10.67.
+    const tracks = computeRowTracks(board, isInline, { availableHeight: 600 })
+    expect(tracks).toEqual(['minmax(194px, auto)', 'minmax(100px, auto)', 'minmax(289px, auto)'])
+  })
+
+  it('keeps the full heights until the board is measured', () => {
+    const tracks = computeRowTracks([w({ y: 0, grab: false }), w({ y: 1, grab: false })], isInline)
+    expect(tracks).toEqual(['minmax(300px, auto)', 'minmax(300px, auto)'])
   })
 
   it('honours heightHint on a non-grabbing element', () => {
@@ -182,9 +249,7 @@ describe('computeRowTracks', () => {
   })
 
   it('ignores heightHint on a grabbing element, as the legacy layout does', () => {
-    expect(computeRowTracks([w({ y: 0, heightHint: 300 })], isInline)).toEqual([
-      'minmax(60px, 1fr)',
-    ])
+    expect(computeRowTracks([w({ y: 0, heightHint: 300 })], isInline)).toEqual(['minmax(0px, 1fr)'])
   })
 
   it('splits a multi-row heightHint across its rows, net of the gaps', () => {
@@ -202,7 +267,7 @@ describe('computeRowTracks', () => {
       isInline,
     )
     expect(tracks[0]).toBe('minmax(60px, auto)')
-    expect(tracks[1]).toBe('minmax(60px, 1fr)')
+    expect(tracks[1]).toBe('minmax(0px, 1fr)')
   })
 
   it('falls back to its first row when every row of a multi-row grabber is content-sized', () => {
@@ -214,7 +279,7 @@ describe('computeRowTracks', () => {
       ],
       isInline,
     )
-    expect(tracks[0]).toBe('minmax(60px, 1fr)')
+    expect(tracks[0]).toBe('minmax(0px, 1fr)')
     expect(tracks[1]).toBe('minmax(60px, auto)')
   })
 
@@ -229,10 +294,54 @@ describe('computeRowTracks', () => {
     const tracks = computeRowTracks(
       [w({ y: 0, grab: false, heightHint: 40, inline: true, type: 'label' }), w({ y: 1 })],
       isInline,
-      { scrollable: true, rowHeight: 90 },
+      { scrollable: true },
     )
-    // The hint wins for the label; the chart falls back to the board's row height.
-    expect(tracks).toEqual(['40px', '90px'])
+    // The hint wins for the label; the chart takes legacy's preferred 300 px.
+    expect(tracks).toEqual(['40px', '300px'])
+  })
+
+  describe('on a scrollable board', () => {
+    const options = {
+      scrollable: true,
+      preferredHeight: (widget) => (widget.type === 'network-map' ? 600 : 300),
+      fitsContent: (widget) => widget.type === 'embedded-dashboard',
+    }
+
+    it("gives a row its tallest element's preferred height", () => {
+      const tracks = computeRowTracks(
+        [w({ y: 0 }), { ...w({ y: 0, type: 'network-map' }), x: 1 }],
+        isInline,
+        options,
+      )
+      expect(tracks).toEqual(['600px'])
+    })
+
+    it('spreads a spanning element over its rows, net of the gaps', () => {
+      expect(computeRowTracks([w({ y: 0, h: 2 })], isInline, options)).toEqual(['146px', '146px'])
+    })
+
+    it('sizes a label row by its text, and lets an embedded dashboard grow', () => {
+      const tracks = computeRowTracks(
+        [
+          w({ y: 0, grab: false, inline: true, type: 'label' }),
+          w({ y: 1, type: 'embedded-dashboard' }),
+          w({ y: 2, type: 'embedded-dashboard', heightHint: 250 }),
+        ],
+        isInline,
+        options,
+      )
+      expect(tracks).toEqual(['auto', 'minmax(300px, auto)', '250px'])
+    })
+  })
+})
+
+describe('tracksHeight', () => {
+  it('adds the rows and the gaps between them, a text row as one line', () => {
+    expect(tracksHeight(['300px', 'minmax(600px, auto)', 'auto'])).toBe(300 + 600 + 32 + 2 * 8)
+  })
+
+  it('is 0 for an empty board', () => {
+    expect(tracksHeight([])).toBe(0)
   })
 })
 

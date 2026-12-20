@@ -1,14 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { computed, defineComponent, h, toValue } from 'vue'
+import { getStatusInfo } from '@/utils/objectUtils'
 
 let captured
+let dciRows
 
 vi.mock('@/queries/useObjectQueries', () => ({
   useObjectsByIds: (ids, options) => {
-    captured = { ids, options }
+    captured = { ...captured, ids, options }
     // As a partial document read through the dashboard: the summary, name and status included.
     return { objectsById: computed(() => new Map([[42, { id: 42, name: 'core-sw', status: 4 }]])) }
+  },
+  useDciValues: (items, options) => {
+    captured = { ...captured, dciItems: items, dciOptions: options }
+    return { valueOf: (item) => dciRows[`${item.objectId}:${item.dciId}`] ?? null }
   },
 }))
 vi.mock('@/api/demoDashboardStorage', () => ({ isDemoDashboardId: () => false }))
@@ -21,8 +27,10 @@ const StatusIndicatorWidget = (
 ).default
 const { provideDashboardContext } = await import('@/composables/useDashboardContext')
 
-function mountWidget(dashboardId) {
-  const config = { elements: [{ objectId: 42, label: '' }], labelType: 2 }
+function mountWidget(
+  dashboardId,
+  config = { elements: [{ objectId: 42, label: '' }], labelType: 2 },
+) {
   const Host = defineComponent({
     setup() {
       if (dashboardId) provideDashboardContext({ dashboardId, contextObjectId: null })
@@ -33,8 +41,19 @@ function mountWidget(dashboardId) {
   return mount(Host)
 }
 
+function shapeColors(wrapper) {
+  return wrapper.findAll('.si-shape').map((s) => s.element.style.background)
+}
+
+function cssColor(hex) {
+  const el = document.createElement('div')
+  el.style.background = hex
+  return el.style.background
+}
+
 beforeEach(() => {
-  captured = null
+  captured = {}
+  dciRows = {}
 })
 
 describe('StatusIndicatorWidget', () => {
@@ -51,5 +70,60 @@ describe('StatusIndicatorWidget', () => {
     mountWidget(null)
 
     expect(toValue(captured.options.delegate)).toBe(0)
+  })
+
+  it("colors a DCI item by its active threshold's severity, not by its node", () => {
+    dciRows = {
+      '42:7': {
+        description: 'Host interface 4BIF state',
+        hasActiveThreshold: true,
+        threshold: { currentSeverity: 3 },
+      },
+      '42:8': { description: 'Tuxedo domain state', hasActiveThreshold: false },
+    }
+    const wrapper = mountWidget(1234, {
+      elements: [
+        { type: 1, objectId: 42, dciId: 7, label: '' },
+        { type: 1, objectId: 42, dciId: 8, label: 'Tuxedo' },
+        { type: 1, objectId: 42, dciId: 9, label: 'Gone' },
+      ],
+      labelType: 1,
+      fullColorRange: true,
+    })
+
+    expect(toValue(captured.dciItems)).toEqual([
+      { objectId: 42, dciId: 7 },
+      { objectId: 42, dciId: 8 },
+      { objectId: 42, dciId: 9 },
+    ])
+    expect(toValue(captured.dciOptions.delegate)).toBe(1234)
+    expect(toValue(captured.ids)).toEqual([])
+    expect(shapeColors(wrapper)).toEqual(
+      [3, 0, 5].map((status) => cssColor(getStatusInfo(status).color)),
+    )
+    expect(wrapper.findAll('.si-label').map((l) => l.text())).toEqual([
+      'Host interface 4BIF state',
+      'Tuxedo',
+      'Gone',
+    ])
+  })
+
+  it('shows anything but Normal as Critical without the full color range, as legacy', () => {
+    dciRows = { '42:8': { hasActiveThreshold: false } }
+    const wrapper = mountWidget(1234, {
+      elements: [
+        { type: 1, objectId: 42, dciId: 8 },
+        { type: 1, objectId: 42, dciId: 9 },
+      ],
+    })
+
+    expect(shapeColors(wrapper)).toEqual([0, 4].map((s) => cssColor(getStatusInfo(s).color)))
+  })
+
+  it('draws no label without a label type, as legacy', () => {
+    const wrapper = mountWidget(1234, { elements: [{ type: 0, objectId: 42 }] })
+
+    expect(wrapper.find('.si-label').exists()).toBe(false)
+    expect(wrapper.find('.si-cell').attributes('title')).toBe('core-sw: Critical')
   })
 })

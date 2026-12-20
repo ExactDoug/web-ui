@@ -45,6 +45,7 @@ const alarms = computed(() => {
     :is-error="isError"
     :error="error"
     :storage-key="`widget:${widget.id}`"
+    floating-toolbar
     @retry="refetch"
     @refresh="refetch"
     @open-details="openDetails"

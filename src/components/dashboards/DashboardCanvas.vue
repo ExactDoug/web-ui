@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, shallowReactive } from 'vue'
 import { GridLayout, GridItem } from 'grid-layout-plus'
 import Button from 'primevue/button'
 import ToolbarButton from '@/components/common/ToolbarButton.vue'
@@ -11,14 +11,24 @@ import {
   mergeLayout,
   computeRowTracks,
   hasContentSizedRows,
+  grabsVerticalSpace,
+  COLLAPSED_ROW,
 } from '@/utils/dashboardUtils'
 import { createWidget, updateWidgetConfig } from '@/utils/dashboardAdapters'
-import { getTypeDef } from '@/utils/dashboardElements'
+import { compactLayout } from '@/utils/dashboardGridEngine'
+import { fitsContentOf, getTypeDef, preferredHeightOf } from '@/utils/dashboardElements'
 import { getAddableTypeGroups } from './widgetRegistry'
 import { provideEmbedGuard } from './widgets/embeddedDashboardContext'
 import { provideDashboardContext, useDashboardContext } from '@/composables/useDashboardContext'
+import { useDashboardGridEditor } from '@/composables/useDashboardGridEditor'
+import { useFlipAnimation } from '@/composables/useFlipAnimation'
+import { provideWheelZoomGate } from '@/composables/useWheelZoomGate'
 
 const ADDABLE_TYPE_GROUPS = getAddableTypeGroups()
+
+// true: edit with grid-layout-plus again, for comparison. It has one row height for the whole
+// board, so the rows even out while editing (reflowNotice).
+const EDIT_WITH_GRID_LAYOUT_PLUS = false
 
 const props = defineProps({
   dashboard: { type: Object, required: true },
@@ -37,6 +47,7 @@ const parentContext = useDashboardContext()
 provideDashboardContext({
   dashboardId: () => props.dashboard?.id ?? null,
   contextObjectId: () => props.contextObjectId ?? parentContext.contextObjectId.value,
+  contentSizedRows: () => props.dashboard?.scrollable === true && isStaticLayout.value,
 })
 
 const emit = defineEmits([
@@ -66,13 +77,28 @@ function onLayoutUpdated(newLayout) {
   localLayout.value = newLayout
 }
 
+const staticGridRef = ref(null)
+const { flip } = useFlipAnimation(staticGridRef)
+
+function commitLayout(next) {
+  localLayout.value = next
+  localWidgets.value = mergeLayout(localWidgets.value, next)
+}
+
+/** Closes the gaps an addition or a removal leaves, as grid-layout-plus does on every change. */
+function relayout() {
+  commitLayout(compactLayout(widgetsToLayout(localWidgets.value)))
+}
+
 const showAddPanel = ref(false)
 
 function addWidget(type) {
   const maxY = localWidgets.value.reduce((acc, w) => Math.max(acc, w.y + w.h), 0)
   const widget = createWidget(type, maxY)
-  localWidgets.value = [...localWidgets.value, widget]
-  localLayout.value = widgetsToLayout(localWidgets.value)
+  flip(() => {
+    localWidgets.value = [...localWidgets.value, widget]
+    relayout()
+  })
   showAddPanel.value = false
 }
 
@@ -82,8 +108,10 @@ function addWidgetFromEmptyState(type) {
 }
 
 function removeWidget(widgetId) {
-  localWidgets.value = localWidgets.value.filter((w) => String(w.id) !== String(widgetId))
-  localLayout.value = widgetsToLayout(localWidgets.value)
+  flip(() => {
+    localWidgets.value = localWidgets.value.filter((w) => String(w.id) !== String(widgetId))
+    relayout()
+  })
 }
 
 const editingWidgetId = ref(null)
@@ -104,6 +132,16 @@ function handleWidgetConfigPatch(widgetId, patch) {
     String(w.id) === String(widgetId)
       ? updateWidgetConfig(w, { config: { ...w.config, ...patch } })
       : w,
+  )
+}
+
+// Legacy has no drag resize: wherever an element does not fill, its height is its heightHint
+// (its preferred height without one), so a resize sets the hint or the element snaps back.
+function onWidgetResized(widgetId, height) {
+  const widget = localWidgets.value.find((w) => String(w.id) === widgetId)
+  if (!widget || (!props.dashboard?.scrollable && grabsVerticalSpace(widget))) return
+  localWidgets.value = localWidgets.value.map((w) =>
+    w === widget ? updateWidgetConfig(w, { layout: { heightHint: height } }) : w,
   )
 }
 
@@ -129,7 +167,6 @@ const cols = computed(() => props.dashboard?.cols ?? 12)
 // Rows stretch to fill the available area.
 
 const GRID_MARGIN = 8 // must match :margin="[8, 8]" in template
-const GRID_PADDING = 8 // .grid-area padding: 0.5rem on each side
 const MIN_ROW_HEIGHT = 60
 
 const gridAreaRef = ref(null)
@@ -139,6 +176,7 @@ const gridAreaWidth = ref(0)
 let resizeObserver = null
 
 onMounted(() => {
+  // The content box: the area's padding is already out.
   resizeObserver = new ResizeObserver((entries) => {
     gridAreaHeight.value = entries[0].contentRect.height
     gridAreaWidth.value = entries[0].contentRect.width
@@ -159,9 +197,8 @@ const numRows = computed(() => {
 // Fills the grid area exactly before the MIN_ROW_HEIGHT floor; null until measured.
 // numRows * (rowHeight + GRID_MARGIN) = availableHeight
 const fitRowHeight = computed(() => {
-  const available = gridAreaHeight.value - GRID_PADDING * 2
-  if (available <= 0) return null
-  return Math.floor(available / numRows.value) - GRID_MARGIN
+  if (gridAreaHeight.value <= 0) return null
+  return Math.floor(gridAreaHeight.value / numRows.value) - GRID_MARGIN
 })
 
 const rowHeight = computed(() => {
@@ -182,53 +219,165 @@ const isNarrowScreen = computed(
   () => !props.editMode && gridAreaWidth.value > 0 && gridAreaWidth.value < NARROW_BREAKPOINT,
 )
 
-const narrowWidgets = computed(() => {
-  const baseRowHeight = props.dashboard?.rowHeight ?? 80
-  return localWidgets.value
-    .filter((w) => w.raw?.layout?.showInNarrowScreenMode !== false)
-    .map((w) => {
-      const heightHint = w.raw?.layout?.narrowScreenHeightHint
-      return {
-        widget: w,
-        order: w.raw?.layout?.narrowScreenOrder ?? 255,
-        height: heightHint > 0 ? heightHint : w.h * baseRowHeight,
-      }
-    })
-    .sort((a, b) => a.order - b.order)
-})
+const areaScrolls = computed(
+  () => !!props.dashboard?.scrollable || isNarrowScreen.value || props.editMode,
+)
 
-// View mode renders a plain CSS grid: grid-layout-plus has one uniform rowHeight and would
-// stretch non-grabbing elements such as a title label. Edit mode needs grid-layout-plus, so rows
-// even out there; reflowNotice and the settle animation say that this is deliberate.
-const isStaticLayout = computed(() => !props.editMode && !isNarrowScreen.value)
+provideWheelZoomGate(areaScrolls)
+
+// Card heights that show a widget's content whole, from the widgets that have one (status map).
+const naturalHeights = shallowReactive(new Map())
+
+function onNaturalHeight(widgetId, px) {
+  if (px > 0) naturalHeights.set(String(widgetId), px)
+  else naturalHeights.delete(String(widgetId))
+}
+
+/** As in legacy: at least the element's preferred height, more when its content needs it. */
+function preferredHeight(widget) {
+  return Math.max(preferredHeightOf(widget), naturalHeights.get(String(widget.id)) ?? 0)
+}
+
+// Legacy order: the narrow-screen height hint, then the height hint, then the preferred height.
+function narrowTrack(widget) {
+  const layout = widget.raw?.layout ?? {}
+  const hint = [layout.narrowScreenHeightHint, layout.heightHint].find((h) => Number(h) > 0)
+  if (hint) return `${Number(hint)}px`
+  if (isInlineWidget(widget)) return 'auto'
+  const preferred = preferredHeight(widget)
+  return fitsContentOf(widget) ? `minmax(${preferred}px, auto)` : `${preferred}px`
+}
+
+const narrowWidgets = computed(() =>
+  localWidgets.value
+    .filter((w) => w.raw?.layout?.showInNarrowScreenMode !== false)
+    .map((w) => ({ widget: w, order: w.raw?.layout?.narrowScreenOrder ?? 255 }))
+    .sort((a, b) => a.order - b.order),
+)
+
+const narrowStackStyle = computed(() => ({
+  gridTemplateRows: narrowWidgets.value.map(({ widget }) => narrowTrack(widget)).join(' '),
+}))
+
+// A plain CSS grid sizes each row on its own, as legacy does; grid-layout-plus has one uniform
+// rowHeight and would stretch non-grabbing elements such as a title label. Edit mode draws the
+// same grid, so a board looks the same while it is edited.
+const isStaticLayout = computed(
+  () => !isNarrowScreen.value && !(props.editMode && EDIT_WITH_GRID_LAYOUT_PLUS),
+)
 
 const isInlineWidget = (widget) => getTypeDef(widget.type).inline === true
 
 const rowTracks = computed(() =>
   computeRowTracks(localWidgets.value, isInlineWidget, {
     scrollable: props.dashboard?.scrollable === true,
-    rowHeight: props.dashboard?.rowHeight ?? 80,
+    preferredHeight,
+    fitsContent: fitsContentOf,
+    availableHeight: gridAreaHeight.value,
+    editing: props.editMode,
   }),
 )
 
+const {
+  active: activeItem,
+  box: activeBox,
+  frozenTracks,
+  startDrag,
+  startResize,
+} = useDashboardGridEditor({
+  grid: staticGridRef,
+  scroller: gridAreaRef,
+  layout: localLayout,
+  cols,
+  gap: GRID_MARGIN,
+  flip,
+  onCommit: commitLayout,
+  onResize: onWidgetResized,
+})
+
 const staticGridStyle = computed(() => ({
   gridTemplateColumns: `repeat(${cols.value}, minmax(0, 1fr))`,
-  gridTemplateRows: rowTracks.value.join(' '),
+  gridTemplateRows: (frozenTracks.value ?? rowTracks.value)
+    .filter((track) => track !== COLLAPSED_ROW)
+    .join(' '),
   gap: `${GRID_MARGIN}px`,
   // Non-scrollable boards fill the area so the 1fr rows have a definite height to share.
   height: props.dashboard?.scrollable ? undefined : '100%',
 }))
 
-function staticItemStyle(widget) {
+const layoutById = computed(() => new Map(localLayout.value.map((item) => [item.i, item])))
+
+// A filling row the other rows squeezed out is dropped, gap and all, as legacy draws over it.
+// Grid line index per row, -1 for a dropped one; null when every row is drawn.
+const drawnRowIndex = computed(() => {
+  if (!rowTracks.value.includes(COLLAPSED_ROW)) return null
+  let next = 0
+  return rowTracks.value.map((track) => (track === COLLAPSED_ROW ? -1 : next++))
+})
+
+/** null when none of the item's rows is drawn. */
+function gridRowOf(item) {
+  const index = drawnRowIndex.value
+  if (!index) return `${item.y + 1} / span ${item.h}`
+  const drawn = index.slice(item.y, item.y + item.h).filter((i) => i >= 0)
+  return drawn.length ? `${drawn[0] + 1} / span ${drawn.length}` : null
+}
+
+const drawnWidgets = computed(() =>
+  drawnRowIndex.value
+    ? localWidgets.value.filter((w) => gridRowOf(layoutById.value.get(String(w.id)) ?? w))
+    : localWidgets.value,
+)
+
+function cellStyle(item) {
   return {
-    gridColumn: `${widget.x + 1} / span ${widget.w}`,
-    gridRow: `${widget.y + 1} / span ${widget.h}`,
+    gridColumn: `${item.x + 1} / span ${item.w}`,
+    gridRow: gridRowOf(item),
   }
+}
+
+function staticItemStyle(widget) {
+  const id = String(widget.id)
+  const box = activeItem.value?.id === id ? activeBox.value : null
+  // Out of the grid while it follows the pointer; its cell is the placeholder.
+  if (box) {
+    return {
+      position: 'absolute',
+      left: `${box.left}px`,
+      top: `${box.top}px`,
+      width: `${box.width}px`,
+      height: `${box.height}px`,
+    }
+  }
+  return cellStyle(layoutById.value.get(id) ?? widget)
+}
+
+function itemStateClass(widget) {
+  if (activeItem.value?.id !== String(widget.id)) return null
+  return activeItem.value.kind === 'drag' ? 'is-dragging' : 'is-resizing'
+}
+
+const placeholderStyle = computed(() => {
+  const item = activeItem.value && layoutById.value.get(activeItem.value.id)
+  return item ? cellStyle(item) : null
+})
+
+const NOT_A_DRAG = 'button, a, input, select, textarea'
+
+function onItemPointerDown(event, widgetId) {
+  if (!props.editMode) return
+  const target = event.target
+  if (!target.closest?.('.drag-handle') || target.closest(NOT_A_DRAG)) return
+  startDrag(event, String(widgetId))
 }
 
 // Only boards that actually reflow: when every element grabs vertical space, both engines agree.
 const reflowNotice = computed(
-  () => props.editMode && !isNarrowScreen.value && hasContentSizedRows(rowTracks.value),
+  () =>
+    EDIT_WITH_GRID_LAYOUT_PLUS &&
+    props.editMode &&
+    !isNarrowScreen.value &&
+    hasContentSizedRows(rowTracks.value),
 )
 
 // Edit mode always scrolls, or a widget grown past the fold would hide its own resize handle.
@@ -250,6 +399,11 @@ watch(
   (editing) => {
     // A panel left open in view mode would add widgets that cannot be saved.
     if (!editing) showAddPanel.value = false
+    // Editing starts from a compacted board, as with grid-layout-plus. The slide also covers the
+    // rows the edit chrome resizes and a discard putting widgets back.
+    flip(() => {
+      if (editing) relayout()
+    })
     modeSwitching.value = true
     clearTimeout(settleTimer)
     settleTimer = setTimeout(() => {
@@ -383,38 +537,61 @@ watch(
     <div
       ref="gridAreaRef"
       class="grid-area"
-      :class="{ 'grid-area--scrollable': dashboard.scrollable || isNarrowScreen || editMode }"
+      :class="{ 'grid-area--scrollable': areaScrolls, 'grid-area--embedded': embedded }"
     >
       <DashboardEmptyState v-if="!localWidgets.length" @add="addWidgetFromEmptyState" />
 
-      <div v-else-if="isNarrowScreen" class="narrow-stack">
-        <div
-          v-for="{ widget, height } in narrowWidgets"
-          :key="widget.id"
-          class="narrow-item"
-          :style="{ height: height + 'px' }"
-        >
-          <DashboardWidget :widget="widget" :edit-mode="false" />
+      <div v-else-if="isNarrowScreen" class="narrow-stack" :style="narrowStackStyle">
+        <div v-for="{ widget } in narrowWidgets" :key="widget.id" class="narrow-item">
+          <DashboardWidget :widget="widget" :edit-mode="false" @natural-height="onNaturalHeight" />
         </div>
       </div>
 
-      <!-- View mode: CSS grid with per-row heights (see isStaticLayout) -->
+      <!-- CSS grid with per-row heights, in both modes (see isStaticLayout) -->
       <div
         v-else-if="isStaticLayout"
+        ref="staticGridRef"
         class="static-grid"
-        :class="{ 'grid-settle': modeSwitching }"
+        :class="{
+          'grid-settle': modeSwitching && EDIT_WITH_GRID_LAYOUT_PLUS,
+          'static-grid--editing': editMode,
+          'static-grid--busy': activeItem,
+        }"
         :style="staticGridStyle"
       >
         <div
-          v-for="w in localWidgets"
+          v-for="w in drawnWidgets"
           :key="w.id"
           class="static-grid-item"
+          :class="itemStateClass(w)"
+          :data-flip-key="w.id"
           :style="staticItemStyle(w)"
+          @pointerdown="onItemPointerDown($event, w.id)"
         >
-          <DashboardWidget :widget="w" :edit-mode="false" />
+          <DashboardWidget
+            :widget="w"
+            :edit-mode="editMode"
+            @remove="removeWidget"
+            @settings="openWidgetSettings"
+            @update-config="handleWidgetConfigPatch"
+            @natural-height="onNaturalHeight"
+          />
+          <span
+            v-if="editMode"
+            class="grid-item-resizer"
+            @pointerdown.stop="startResize($event, String(w.id))"
+          />
         </div>
+        <div
+          v-if="placeholderStyle"
+          class="grid-placeholder"
+          data-flip-key="__placeholder"
+          data-flip-duration="100"
+          :style="placeholderStyle"
+        />
       </div>
 
+      <!-- Only with EDIT_WITH_GRID_LAYOUT_PLUS -->
       <GridLayout
         v-else
         :class="{ 'grid-settle': modeSwitching }"
@@ -448,18 +625,20 @@ watch(
         </GridItem>
       </GridLayout>
     </div>
-  </div>
 
-  <WidgetPropertiesDialog
-    :visible="!!editingWidgetId"
-    :widget="editingWidget"
-    @update:visible="
-      (v) => {
-        if (!v) editingWidgetId = null
-      }
-    "
-    @save="handleWidgetConfigSave"
-  />
+    <!-- Inside the root: a second root node would drop the class an embedding widget sets. -->
+    <WidgetPropertiesDialog
+      v-if="!embedded"
+      :visible="!!editingWidgetId"
+      :widget="editingWidget"
+      @update:visible="
+        (v) => {
+          if (!v) editingWidgetId = null
+        }
+      "
+      @save="handleWidgetConfigSave"
+    />
+  </div>
 </template>
 
 <style scoped>
@@ -608,6 +787,11 @@ watch(
   overflow-y: auto;
 }
 
+/* Its cards line up with the enclosing board's; the embedding element draws no frame. */
+.grid-area--embedded {
+  padding: 0;
+}
+
 .reflow-notice {
   display: flex;
   align-items: center;
@@ -656,25 +840,82 @@ watch(
 }
 
 .static-grid {
+  position: relative;
   display: grid;
   width: 100%;
 }
 
 .static-grid-item {
+  position: relative;
   /* Grid items default to min-height:auto, letting a chart push a row past its track. */
   min-width: 0;
   min-height: 0;
   overflow: hidden;
 }
 
+/* The widget clips its own content; the item lets the edit-mode outline show. */
+.static-grid--editing .static-grid-item {
+  overflow: visible;
+}
+
+.static-grid--busy {
+  user-select: none;
+}
+
+.static-grid-item.is-dragging {
+  z-index: 3;
+  cursor: grabbing;
+}
+
+.static-grid-item.is-resizing {
+  z-index: 3;
+  opacity: 0.6;
+}
+
+/* Placeholder and resize corner as grid-layout-plus draws them. */
+.grid-placeholder {
+  z-index: 2;
+  background: color-mix(in srgb, var(--p-primary-color) 20%, transparent);
+  border: 2px dashed var(--p-primary-color);
+  border-radius: 8px;
+  opacity: 0.2;
+  pointer-events: none;
+}
+
+.grid-item-resizer {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 10px;
+  height: 10px;
+  cursor: se-resize;
+  touch-action: none;
+}
+
+.grid-item-resizer::before {
+  position: absolute;
+  inset: 0 3px 3px 0;
+  content: '';
+  border-right: 2px solid var(--p-text-color);
+  border-bottom: 2px solid var(--p-text-color);
+}
+
+.static-grid--editing :deep(.drag-handle) {
+  touch-action: none;
+  user-select: none;
+}
+
 .narrow-stack {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
 }
 
 .narrow-item {
-  flex-shrink: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 :deep(.vgl-item--placeholder) {

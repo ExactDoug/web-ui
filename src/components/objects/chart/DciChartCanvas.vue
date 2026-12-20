@@ -33,6 +33,8 @@ const props = defineProps({
   model: { type: Object, required: true },
   /** @type {import('@/utils/dciChartOptions').ChartSeries[]} */
   series: { type: Array, default: () => [] },
+  /** @type {{ from: number, to: number } | null} ms; the time axis spans it */
+  timeWindow: { type: Object, default: null },
 })
 
 const emit = defineEmits(['update:markers'])
@@ -74,7 +76,7 @@ const canvasRef = ref(null)
 const { width: canvasWidth } = useElementSize(canvasRef)
 
 const chartOption = computed(() =>
-  buildLineChartOption(renderModel.value, props.series, theme, canvasWidth.value),
+  buildLineChartOption(renderModel.value, props.series, theme, canvasWidth.value, props.timeWindow),
 )
 
 function toPixel(value) {

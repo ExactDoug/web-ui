@@ -105,9 +105,11 @@ const dciRequest = computed(() =>
   hasDci.value && sourceId.value ? { objectId: sourceId.value, dciId: dciId.value } : null,
 )
 const { valueOf: dciValueOf } = useDciValues(() => [dciRequest.value])
-const { data: historyData, isLoading: isDciHistoryLoading } = useDciHistory(sourceId, dciId, {
-  enabled: hasDci,
-})
+const {
+  data: historyData,
+  isLoading: isDciHistoryLoading,
+  timeWindow: historyWindow,
+} = useDciHistory(sourceId, dciId, { enabled: hasDci })
 
 const dciItem = computed(() => dciValueOf(dciRequest.value))
 
@@ -316,7 +318,7 @@ const hasHistoryData = computed(() => (historyData.value?.values?.length ?? 0) >
             <span>No data has been collected for this DCI</span>
           </div>
           <DciStringHistory v-else-if="isStringDci" :history-data="historyData" />
-          <DciHistoryChart v-else :history-data="historyData" />
+          <DciHistoryChart v-else :history-data="historyData" :time-window="historyWindow" />
         </template>
       </InfoCard>
     </div>

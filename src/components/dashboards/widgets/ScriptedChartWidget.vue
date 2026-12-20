@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { use } from 'echarts/core'
 import { BarChart, PieChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
@@ -13,6 +13,7 @@ import { buildBarOption, buildPieOption } from '@/utils/chartOptions'
 import { normalizeScriptResult } from '@/utils/scriptedChartData'
 import { useWidgetDrillDown } from '@/composables/useWidgetDrillDown'
 import { useChartLegend } from '@/composables/useChartLegend'
+import { useElementSize } from '@/composables/useElementSize'
 import { useEffectiveObjectId } from '@/composables/useDashboardContext'
 import { useWidgetActive } from '@/composables/useWidgetActive'
 
@@ -64,6 +65,9 @@ const {
   showPercentInLegend,
 } = useChartLegend(cfg, items, theme)
 
+const plotRef = ref(null)
+const { width: plotWidth } = useElementSize(plotRef)
+
 const chartOption = computed(() =>
   isPie.value
     ? buildPieOption({
@@ -76,6 +80,7 @@ const chartOption = computed(() =>
         items: items.value,
         transposed: cfg.value.transposed === true,
         theme,
+        plotWidth: plotWidth.value,
       }),
 )
 </script>
@@ -95,6 +100,7 @@ const chartOption = computed(() =>
     </div>
     <template v-else>
       <div
+        ref="plotRef"
         class="chart-wrap"
         :class="{ 'chart-wrap--clickable': hasDrillDown }"
         v-bind="drillDownBindings"

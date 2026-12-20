@@ -121,7 +121,9 @@ describe('useChassisLayout unit system', () => {
 
 describe('useUpdateObjectProperties', () => {
   function invalidated(spy, key) {
-    return spy.mock.calls.some(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(key))
+    return spy.mock.calls.some(
+      ([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(key),
+    )
   }
 
   function sourceSnapshotInvalidated(spy) {
@@ -270,17 +272,39 @@ describe('useDciValues', () => {
 })
 
 describe('useDciHistory window', () => {
-  it('ends the window at endAt when one is given', async () => {
+  it('reads the whole window, ending at endAt when one is given', async () => {
     objectsApi.getDciHistory.mockResolvedValue({ values: [] })
 
-    withComposable(() => useDciHistory(7, 9, { endAt: 1_000_000 }))
+    withComposable(() => useDciHistory(7, 9, { endAt: 1_000_000, timeRangeSeconds: 30 * 86400 }))
     await settle()
 
     expect(objectsApi.getDciHistory).toHaveBeenCalledWith(7, 9, {
-      timeFrom: 1_000_000 - 24 * 60 * 60,
+      timeFrom: 1_000_000 - 30 * 86400,
       timeTo: 1_000_000,
-      maxRows: 500,
+      maxRows: 10000,
+      maxDataPoints: 1000,
+      tier: 'auto',
     })
+  })
+
+  it('spans the axis over the window that ends at endAt', () => {
+    objectsApi.getDciHistory.mockResolvedValue({ values: [] })
+    const { api } = withComposable(() =>
+      useDciHistory(7, 9, { endAt: 1_000_000, timeRangeSeconds: 3600 }),
+    )
+
+    expect(api.timeWindow.value).toEqual({ from: 1_000_000_000 - 3_600_000, to: 1_000_000_000 })
+  })
+
+  it('ends a window ending now when its data arrived', async () => {
+    objectsApi.getDciHistory.mockResolvedValue({ values: [] })
+
+    const { api } = withComposable(() => useDciHistory(7, 9))
+    await settle()
+
+    const { from, to } = api.timeWindow.value
+    expect(to).toBe(api.dataUpdatedAt.value)
+    expect(to - from).toBe(24 * 3_600_000)
   })
 
   it('caches an anchored window apart from the window ending now', async () => {
@@ -291,6 +315,22 @@ describe('useDciHistory window', () => {
     await settle()
 
     expect(objectsApi.getDciHistory).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads each cell of a table DCI apart, by column and instance', async () => {
+    objectsApi.getDciHistory.mockResolvedValue({ values: [] })
+
+    withComposable(() => useDciHistory(7, 9, { column: 'IN', instance: 'eth0' }))
+    withComposable(() => useDciHistory(7, 9, { column: 'IN', instance: 'eth1' }))
+    withComposable(() => useDciHistory(7, 9))
+    await settle()
+
+    const cells = objectsApi.getDciHistory.mock.calls.map(([, , p]) => [p.column, p.instance])
+    expect(cells).toEqual([
+      ['IN', 'eth0'],
+      ['IN', 'eth1'],
+      [undefined, undefined],
+    ])
   })
 
   it('serves a prefetched window without fetching it again', async () => {

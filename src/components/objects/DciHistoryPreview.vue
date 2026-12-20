@@ -20,7 +20,11 @@ const props = defineProps({
 const endAt = computed(() => previewWindowEnd(props.lastTimestamp))
 const neverCollected = computed(() => lastCollectedAt(props.lastTimestamp) == null)
 
-const { data: historyData, isLoading } = useDciHistory(
+const {
+  data: historyData,
+  isLoading,
+  timeWindow,
+} = useDciHistory(
   () => props.objectId,
   () => props.dciId,
   { endAt },
@@ -47,7 +51,7 @@ const hasValues = computed(() => (historyData.value?.values?.length ?? 0) > 0)
   </template>
   <template v-else-if="hasValues">
     <DciStringHistory v-if="isString" :history-data="historyData" />
-    <DciHistoryChart v-else :history-data="historyData" />
+    <DciHistoryChart v-else :history-data="historyData" :time-window="timeWindow" />
   </template>
   <div v-else class="history-empty">
     {{

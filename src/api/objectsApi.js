@@ -341,10 +341,16 @@ export function getPerformanceDcis(objectId) {
  *        hourly/daily reads. `minmax` returns avg + min + max together, for band rendering.
  *        Ignored when `tierServed` is `raw`.
  * @param {number} [params.historicalDataType] - 0 processed (default), 1 raw,
- *        2 raw and processed, 3 full table
+ *        2 raw and processed, 3 full table. A table DCI takes only 0 (one cell) or 3.
+ * @param {string} [params.column] - table DCI: the cell's column
+ * @param {string} [params.instance] - table DCI: the cell's row instance
  */
 export function getDciHistory(objectId, dciId, params = {}) {
   const query = new URLSearchParams()
+  if (params.column) {
+    query.set('column', params.column)
+    query.set('instance', params.instance ?? '')
+  }
   if (params.timeFrom != null) query.set('timeFrom', params.timeFrom)
   if (params.timeTo != null) query.set('timeTo', params.timeTo)
   if (params.maxRows != null) query.set('maxRows', params.maxRows)

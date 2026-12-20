@@ -76,5 +76,5 @@ const TIME_UNIT_OPTIONS = [
     Show grid lines
   </label>
 
-  <ChartOptionsPanel />
+  <ChartOptionsPanel y-base-option />
 </template>

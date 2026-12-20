@@ -32,8 +32,70 @@ export function answerAiChatQuestion(
   return post(`/v1/ai/chat/${chatId}/answer`, { questionId, positive, selectedOption })
 }
 
+/** On a server with saved chats this also drops the chat from the saved list (title, pin). */
 export function clearAiChat(chatId) {
   return post(`/v1/ai/chat/${chatId}/clear`)
+}
+
+/**
+ * @typedef {object} AiChatSummary
+ * @property {number} id
+ * @property {string} title
+ * @property {boolean} pinned
+ * @property {number|null} incidentId
+ * @property {string|null} created - ISO time
+ * @property {string|null} lastUpdated - ISO time of the last completed request
+ * @property {{ tokens: number, window: number|null }|null} contextUsage
+ */
+
+/** @returns {AiChatSummary} */
+export function adaptAiChatSummary(raw) {
+  return {
+    id: raw.id,
+    title: raw.title ?? '',
+    pinned: raw.pinned === true,
+    // The server sends 0 for a chat bound to no incident.
+    incidentId: raw.incidentId || null,
+    created: raw.created ?? null,
+    lastUpdated: raw.lastUpdated ?? null,
+    contextUsage: raw.contextUsage ?? null,
+  }
+}
+
+/**
+ * The caller's saved chats, newest first. A chat is saved after its first completed request.
+ * Servers before netxms 9f6c1bff89 answer 405.
+ *
+ * @returns {Promise<AiChatSummary[]>}
+ */
+export async function listAiChats() {
+  const list = await get('/v1/ai/chat')
+  return (list ?? []).map(adaptAiChatSummary)
+}
+
+/**
+ * A saved chat with its prompts and final answers (no tool steps). The messages of a request
+ * still running are not in it. 404 until the first request completes.
+ *
+ * @returns {Promise<AiChatSummary & { messages: Array<{ role: 'user'|'assistant', text: string, timestamp: string }> }>}
+ */
+export async function getAiChat(chatId) {
+  const raw = await get(`/v1/ai/chat/${chatId}`)
+  return { ...adaptAiChatSummary(raw), messages: raw.messages ?? [] }
+}
+
+/**
+ * @param {number} chatId
+ * @param {{ title?: string, pinned?: boolean }} changes - a blank title is refused (400)
+ * @returns {Promise<AiChatSummary>}
+ */
+export async function updateAiChat(chatId, changes) {
+  return adaptAiChatSummary(await patch(`/v1/ai/chat/${chatId}`, changes))
+}
+
+/** Deletes the chat and its saved copy. */
+export function deleteAiChat(chatId) {
+  return del(`/v1/ai/chat/${chatId}`)
 }
 
 /**

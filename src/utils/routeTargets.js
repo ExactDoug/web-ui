@@ -126,16 +126,20 @@ export function dashboardTarget(id) {
 
 /**
  * Omit the tab for the default (the chat). An incident opens the chat bound to it, as legacy
- * "Discuss with AI" does.
+ * "Discuss with AI" does; a chat id opens that saved chat.
  *
  * @param {'chat'|'observations'|'messages'} [tab]
- * @param {{ incidentId?: number|string }} [options]
+ * @param {{ incidentId?: number|string|null, chatId?: number|string|null }} [options]
  */
-export function aiTarget(tab, { incidentId } = {}) {
+export function aiTarget(tab, { incidentId, chatId } = {}) {
+  const query = {
+    ...(incidentId != null ? { incident: String(incidentId) } : {}),
+    ...(chatId != null ? { chat: String(chatId) } : {}),
+  }
   return {
     name: 'ai',
     params: tab ? { tab } : {},
-    ...(incidentId != null ? { query: { incident: String(incidentId) } } : {}),
+    ...(Object.keys(query).length > 0 ? { query } : {}),
   }
 }
 

@@ -24,6 +24,30 @@ afterEach(() => {
 })
 
 describe('AiChatTranscript', () => {
+  it('shows placeholders, not the empty state, while a saved chat is read', () => {
+    const wrapper = mountTranscript({
+      isThinking: false,
+      loading: true,
+      messages: [{ id: 1, role: 'user', content: 'old', timestamp: new Date() }],
+    })
+
+    expect(wrapper.find('.ai-loading').exists()).toBe(true)
+    expect(wrapper.find('.ai-empty-state').exists()).toBe(false)
+    expect(wrapper.find('.ai-bubble').exists()).toBe(false)
+  })
+
+  it('scrolls to the end when another chat of the same length opens', async () => {
+    const message = (id, content) => ({ id, role: 'assistant', content, timestamp: new Date() })
+    const wrapper = mountTranscript({ isThinking: false, messages: [message(1, 'a')] })
+    const scroller = wrapper.find('.ai-messages').element
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 640 })
+
+    await wrapper.setProps({ messages: [message(2, 'b')] })
+    await wrapper.vm.$nextTick()
+
+    expect(scroller.scrollTop).toBe(640)
+  })
+
   it('names the tool the assistant is running', () => {
     const wrapper = mountTranscript({ currentTool: 'get-alarm-list' })
     expect(wrapper.find('.ai-thinking-label').text()).toBe('Getting alarm list...')

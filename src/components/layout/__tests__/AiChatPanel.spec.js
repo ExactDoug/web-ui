@@ -20,26 +20,46 @@ vi.mock('@/queries/useObjectQueries', () => ({
   },
 }))
 
-vi.mock('@/composables/useAiChat', () => ({
-  useAiChat: () => ({
-    messages: ref([]),
-    isThinking: ref(false),
-    pendingQuestion: ref(null),
-    currentTool: ref(null),
-    contextUsage: ref(null),
-    error: ref(null),
-    hasConversation: ref(false),
-    sendMessage,
-    answerQuestion: vi.fn(),
-    clearMessages: vi.fn(),
-    exportChat: vi.fn(),
-    start: vi.fn(),
-  }),
+const chat = {
+  chatId: ref(null),
+  chatIncidentId: ref(null),
+  messages: ref([]),
+  isThinking: ref(false),
+  isLoading: ref(false),
+  pendingQuestion: ref(null),
+  currentTool: ref(null),
+  contextUsage: ref(null),
+  error: ref(null),
+  hasConversation: ref(false),
+  sendMessage,
+  answerQuestion: vi.fn(),
+  clearMessages: vi.fn(),
+  newChat: vi.fn(),
+  openChat: vi.fn(),
+  exportChat: vi.fn(),
+  start: vi.fn(),
+}
+vi.mock('@/composables/useAiChat', () => ({ useAiChat: () => chat, forgetAiChat: vi.fn() }))
+
+// The router singleton cannot be constructed against the mocked vue-router.
+const { routerPush } = vi.hoisted(() => ({ routerPush: vi.fn() }))
+vi.mock('@/router', () => ({
+  default: { resolve: () => ({ href: '/ai/chat?chat=5' }), push: routerPush },
 }))
+
+const historySupported = ref(true)
+
+const AiChatHistoryList = {
+  name: 'AiChatHistoryList',
+  props: ['currentChatId', 'links'],
+  emits: ['open', 'navigate'],
+  template: '<div class="history-stub" />',
+}
 
 vi.mock('@/queries/useAiQueries', () => ({
   useSavedPrompts: () => ({ data: ref([]) }),
   useCreateSavedPrompt: () => ({ mutate: vi.fn(), isPending: ref(false) }),
+  useAiChats: () => ({ data: ref([]), supported: historySupported }),
 }))
 
 vi.mock('primevue/usetoast', () => ({
@@ -48,7 +68,11 @@ vi.mock('primevue/usetoast', () => ({
 
 function mountPanel() {
   return mount(AiChatPanel, {
-    global: { plugins: [PrimeVue], directives: { tooltip: Tooltip } },
+    global: {
+      plugins: [PrimeVue],
+      directives: { tooltip: Tooltip },
+      stubs: { AiChatHistoryList },
+    },
   })
 }
 
@@ -57,6 +81,14 @@ beforeEach(() => {
   route.params = {}
   objectData.value = null
   useLayout().isAiChatOpen.value = false
+  historySupported.value = true
+  chat.chatId.value = null
+  chat.chatIncidentId.value = null
+  chat.hasConversation.value = false
+  chat.newChat.mockClear()
+  chat.clearMessages.mockClear()
+  chat.openChat.mockClear()
+  routerPush.mockClear()
 })
 
 describe('AiChatPanel composer', () => {
@@ -163,5 +195,85 @@ describe('AiChatPanel context', () => {
     expect(toValue(requestedObjectId)).toBeNull()
     useLayout().isAiChatOpen.value = true
     expect(toValue(requestedObjectId)).toBe(42)
+  })
+})
+
+describe('AiChatPanel saved chats', () => {
+  const button = (wrapper, label) => wrapper.find(`[aria-label="${label}"]`)
+
+  it('swaps to the saved chats and back, keeping the conversation mounted', async () => {
+    const wrapper = mountPanel()
+
+    await button(wrapper, 'Chat history').trigger('click')
+    expect(wrapper.findComponent(AiChatHistoryList).exists()).toBe(true)
+    expect(wrapper.find('.ai-panel-chat').isVisible()).toBe(false)
+    expect(wrapper.find('textarea').exists()).toBe(true)
+
+    await button(wrapper, 'Back to the chat').trigger('click')
+    expect(wrapper.findComponent(AiChatHistoryList).exists()).toBe(false)
+    expect(wrapper.find('.ai-panel-chat').isVisible()).toBe(true)
+  })
+
+  it('opens a picked chat in the panel', async () => {
+    const wrapper = mountPanel()
+    await button(wrapper, 'Chat history').trigger('click')
+
+    wrapper.findComponent(AiChatHistoryList).vm.$emit('open', { id: 5, title: 'Uplink' })
+    await wrapper.vm.$nextTick()
+
+    expect(chat.openChat).toHaveBeenCalledWith(5)
+    expect(wrapper.findComponent(AiChatHistoryList).exists()).toBe(false)
+  })
+
+  it('closes when a chat goes to the AI perspective', async () => {
+    useLayout().isAiChatOpen.value = true
+    const wrapper = mountPanel()
+    await button(wrapper, 'Chat history').trigger('click')
+
+    wrapper.findComponent(AiChatHistoryList).vm.$emit('navigate', { id: 5 })
+    await wrapper.vm.$nextTick()
+
+    expect(useLayout().isAiChatOpen.value).toBe(false)
+  })
+
+  it('offers no history on a server that keeps no chats', () => {
+    historySupported.value = false
+    const wrapper = mountPanel()
+
+    expect(button(wrapper, 'Chat history').exists()).toBe(false)
+  })
+
+  it('starts a new chat, or clears on a server that keeps no chats', async () => {
+    chat.hasConversation.value = true
+    const wrapper = mountPanel()
+
+    await button(wrapper, 'New chat').trigger('click')
+    expect(chat.newChat).toHaveBeenCalledTimes(1)
+
+    historySupported.value = false
+    await button(wrapper, 'New chat').trigger('click')
+    expect(chat.clearMessages).toHaveBeenCalledTimes(1)
+    expect(chat.newChat).toHaveBeenCalledTimes(1)
+  })
+
+  it('links the open chat to the AI perspective and closes on the way', async () => {
+    useLayout().isAiChatOpen.value = true
+    const wrapper = mountPanel()
+    expect(button(wrapper, 'Open in AI perspective').exists()).toBe(false)
+
+    chat.chatId.value = 5
+    chat.hasConversation.value = true
+    await wrapper.vm.$nextTick()
+    const link = button(wrapper, 'Open in AI perspective')
+    expect(link.element.tagName).toBe('A')
+    expect(link.attributes('href')).toBe('/ai/chat?chat=5')
+
+    await link.trigger('click', { button: 0 })
+    expect(routerPush).toHaveBeenCalledWith({
+      name: 'ai',
+      params: { tab: 'chat' },
+      query: { chat: '5' },
+    })
+    expect(useLayout().isAiChatOpen.value).toBe(false)
   })
 })
