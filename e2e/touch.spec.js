@@ -1,0 +1,45 @@
+// Touch-screen styles in a real browser: jsdom matches no `pointer: coarse` query and computes no
+// font sizes. iOS Safari zooms into a focused field under 16px and stays zoomed.
+import { test, expect } from './fixtures.js'
+
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
+
+/** The script library with a script open: a text field and a script editor, both under 16px. */
+async function openScript(page) {
+  await page.goto('/configuration/script-library')
+  await page.getByText('HealthCheck', { exact: true }).first().click()
+  await expect(page.locator('.cm-editor').first()).toBeVisible()
+}
+
+const fieldSizes = (page) =>
+  page
+    .locator('input.p-inputtext:visible, .cm-editor:visible')
+    .evaluateAll((els) => els.map((el) => parseFloat(getComputedStyle(el).fontSize)))
+
+test.describe('on a touch screen', () => {
+  test.use(PHONE)
+
+  test('text fields and the script editor use at least 16px text', async ({ page }) => {
+    await openScript(page)
+    const sizes = await fieldSizes(page)
+    expect(sizes.length).toBeGreaterThan(1)
+    for (const size of sizes) expect(size).toBeGreaterThanOrEqual(16)
+  })
+
+  test('a double tap does not zoom the page', async ({ page }) => {
+    await page.goto('/alarms')
+    const touchAction = await page.evaluate(
+      () => getComputedStyle(document.documentElement).touchAction,
+    )
+    expect(touchAction).toBe('manipulation')
+  })
+})
+
+test('with a mouse, the script editor keeps its smaller text', async ({ page }) => {
+  await openScript(page)
+  const editorPx = await page
+    .locator('.cm-editor')
+    .first()
+    .evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+  expect(editorPx).toBeLessThan(16)
+})

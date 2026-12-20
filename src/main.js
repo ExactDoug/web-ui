@@ -16,8 +16,12 @@ import { PRIMEVUE_PT } from '@/utils/primevuePassThrough'
 
 import 'primeicons/primeicons.css'
 import '@/assets/styles/main.css'
+import '@/assets/styles/touch.css'
 
 const app = createApp(App)
+
+// iOS Safari draws :active (pressed) styles only while some touch listener exists.
+document.addEventListener('touchstart', () => {}, { passive: true })
 
 // Applied before mount so the first paint has the right colors. A saved id this brand does not
 // offer falls back to the default.
