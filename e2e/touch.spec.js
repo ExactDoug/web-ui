@@ -13,12 +13,13 @@ async function openScript(page) {
 
 const fieldSizes = (page) =>
   page
-    .locator('input.p-inputtext:visible, .cm-editor:visible')
+    .locator('input.p-inputtext:visible, .cm-content:visible')
     .evaluateAll((els) => els.map((el) => parseFloat(getComputedStyle(el).fontSize)))
 
 test.describe('on a touch screen', () => {
   test.use(PHONE)
 
+  // iOS decides on the focused element: the editor's contenteditable `.cm-content`.
   test('text fields and the script editor use at least 16px text', async ({ page }) => {
     await openScript(page)
     const sizes = await fieldSizes(page)
@@ -38,7 +39,7 @@ test.describe('on a touch screen', () => {
 test('with a mouse, the script editor keeps its smaller text', async ({ page }) => {
   await openScript(page)
   const editorPx = await page
-    .locator('.cm-editor')
+    .locator('.cm-content')
     .first()
     .evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
   expect(editorPx).toBeLessThan(16)

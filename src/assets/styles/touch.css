@@ -10,7 +10,17 @@ html {
 
 /* iOS Safari zooms into a focused field whose text is under 16px, and stays zoomed. */
 @media (pointer: coarse) {
-  input,
+  input:not(
+    [type='checkbox'],
+    [type='radio'],
+    [type='range'],
+    [type='color'],
+    [type='file'],
+    [type='button'],
+    [type='submit'],
+    [type='reset'],
+    [type='image']
+  ),
   select,
   textarea,
   .cm-editor {
