@@ -1,5 +1,6 @@
 // Touch-screen styles in a real browser: jsdom matches no `pointer: coarse` query and computes no
 // font sizes. iOS Safari zooms into a focused field under 16px and stays zoomed.
+import { devices } from '@playwright/test'
 import { test, expect } from './fixtures.js'
 
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
@@ -27,11 +28,13 @@ test.describe('on a touch screen', () => {
     for (const size of sizes) expect(size).toBeGreaterThanOrEqual(16)
   })
 
-  test('the viewport caps the zoom iOS applies to a tapped field', async ({ page }) => {
+  test('the page keeps its pinch zoom', async ({ page }) => {
     await page.goto('/alarms')
-    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
+    await expect(page.locator('#app > *').first()).toBeAttached()
+    await expect(page.locator('meta[name="viewport"]')).toHaveCount(1)
+    await expect(page.locator('meta[name="viewport"]')).not.toHaveAttribute(
       'content',
-      /maximum-scale=1(\.0)?(,|$)/,
+      /maximum-scale/,
     )
   })
 
@@ -41,6 +44,18 @@ test.describe('on a touch screen', () => {
       () => getComputedStyle(document.documentElement).touchAction,
     )
     expect(touchAction).toBe('manipulation')
+  })
+})
+
+test.describe('on an iPhone', () => {
+  test.use({ ...PHONE, userAgent: devices['iPhone 15'].userAgent })
+
+  test('the last viewport tag caps the zoom iOS applies to a tapped field', async ({ page }) => {
+    await page.goto('/alarms')
+    await expect(page.locator('meta[name="viewport"]').last()).toHaveAttribute(
+      'content',
+      /maximum-scale=1(\.0)?(,|$)/,
+    )
   })
 })
 
