@@ -27,6 +27,14 @@ test.describe('on a touch screen', () => {
     for (const size of sizes) expect(size).toBeGreaterThanOrEqual(16)
   })
 
+  test('the viewport caps the zoom iOS applies to a tapped field', async ({ page }) => {
+    await page.goto('/alarms')
+    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
+      'content',
+      /maximum-scale=1(\.0)?(,|$)/,
+    )
+  })
+
   test('a double tap does not zoom the page', async ({ page }) => {
     await page.goto('/alarms')
     const touchAction = await page.evaluate(
