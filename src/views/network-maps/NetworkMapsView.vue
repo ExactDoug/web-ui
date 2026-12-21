@@ -2124,7 +2124,12 @@ function handleEdgeContextMenu(event, edgeData) {
 
       <!-- Only `contextmenu`, which the Menu key raises too; the canvas owns its keys. -->
       <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -->
-      <div ref="canvasAreaRef" class="map-canvas-area" @contextmenu.prevent="handleCanvasContextMenu">
+      <div
+        ref="canvasAreaRef"
+        class="map-canvas-area"
+        :class="{ 'is-editing': layoutEditMode }"
+        @contextmenu.prevent="handleCanvasContextMenu"
+      >
         <!-- One flex column, so the gap below the controls holds however tall they get. -->
         <div class="canvas-controls-stack">
           <EditModeControls
@@ -2871,6 +2876,7 @@ function handleEdgeContextMenu(event, edgeData) {
   overflow: hidden;
   padding: 0.75rem;
   position: relative;
+  container: map-canvas / size;
 }
 
 /* The column spans the widest card and both heights; the empty stretch beside the narrow
@@ -3107,6 +3113,30 @@ function handleEdgeContextMenu(event, edgeData) {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
   pointer-events: none;
   min-width: 150px;
+}
+
+/* Too short for the side tools and the zoom controls on one edge, as on a phone held sideways. */
+@container map-canvas (height < 33rem) {
+  .zoom-controls {
+    right: auto;
+    left: 1.25rem;
+  }
+
+  .heatmap-legend {
+    left: 5rem;
+  }
+}
+
+/* Edit mode adds side tools. */
+@container map-canvas (height < 39rem) {
+  .is-editing .zoom-controls {
+    right: auto;
+    left: 1.25rem;
+  }
+
+  .is-editing .heatmap-legend {
+    left: 5rem;
+  }
 }
 
 .heatmap-legend-title {

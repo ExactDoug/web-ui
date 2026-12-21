@@ -135,6 +135,23 @@ test.describe('on a phone, whose browser has no full screen for pages', () => {
     await expectConsole(page, true)
   })
 
+  test('held sideways, the side tools leave the button free both ways', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 })
+    await page.addInitScript(() => delete Element.prototype.requestFullscreen)
+    await openMap(page)
+    // Tapped without scrolling or waiting, as a finger would.
+    const tapCenter = async (locator) => {
+      await expect(locator).toBeInViewport({ ratio: 1 })
+      const box = await locator.boundingBox()
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    }
+    await tapCenter(enter(page))
+    await expectConsole(page, false)
+    await tapCenter(exit(page))
+    await expect(page).toHaveURL(/\/network-maps\/604$/)
+    await expectConsole(page, true)
+  })
+
   test("a dashboard's exit fades, and a tap brings it back", async ({ page }) => {
     await page.addInitScript(() => delete Element.prototype.requestFullscreen)
     await page.goto('/dashboards/700?fullscreen=1')
