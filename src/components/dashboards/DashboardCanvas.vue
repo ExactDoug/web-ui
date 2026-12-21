@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount, shallowReactive } from 'vue'
 import { GridLayout, GridItem } from 'grid-layout-plus'
 import Button from 'primevue/button'
+import FullScreenButton from '@/components/common/FullScreenButton.vue'
 import ToolbarButton from '@/components/common/ToolbarButton.vue'
 import DashboardWidget from './DashboardWidget.vue'
 import DashboardEmptyState from './DashboardEmptyState.vue'
@@ -21,6 +22,7 @@ import { getAddableTypeGroups } from './widgetRegistry'
 import { provideEmbedGuard } from './widgets/embeddedDashboardContext'
 import { provideDashboardContext, useDashboardContext } from '@/composables/useDashboardContext'
 import { useDashboardGridEditor } from '@/composables/useDashboardGridEditor'
+import { useLayout } from '@/composables/useLayout'
 import { useFlipAnimation } from '@/composables/useFlipAnimation'
 import { provideWheelZoomGate } from '@/composables/useWheelZoomGate'
 
@@ -37,6 +39,8 @@ const props = defineProps({
   /** Legacy "context" object; null inherits the enclosing dashboard's. */
   contextObjectId: { type: Number, default: null },
 })
+
+const { isFullScreen } = useLayout()
 
 // Lets nested Embedded Dashboard widgets detect a self-reference or cycle.
 provideEmbedGuard(props.dashboard?.id ?? null)
@@ -415,7 +419,7 @@ watch(
 
 <template>
   <div class="dashboard-canvas">
-    <div v-if="!embedded" class="canvas-toolbar">
+    <div v-if="!embedded && (!isFullScreen || editMode)" class="canvas-toolbar">
       <span class="dashboard-name">{{ dashboard.name }}</span>
       <div class="toolbar-spacer" />
 
@@ -493,6 +497,7 @@ watch(
         aria-label="Refresh"
         @click="emit('refresh')"
       />
+      <FullScreenButton />
     </div>
 
     <div v-if="reflowNotice" class="reflow-notice">
