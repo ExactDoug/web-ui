@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { prefs } from '@/utils/appStorage'
 import { DEFAULT_WIDTH as SIDEBAR_DEFAULT_WIDTH } from '@/stores/sidebarStore'
 import { MEDIUM_WIDTH_REM, rootFontPx } from '@/composables/useWidthSteps'
@@ -23,6 +23,13 @@ const isSidebarVisible = ref(false)
 // User preference, independent of whether the current route offers a sidebar at all.
 const isSidebarCollapsed = ref(prefs.get('sidebarCollapsed', false) === true)
 const isAiChatOpen = ref(false)
+// The open map or dashboard without the console around it. Follows the address (useFullScreen).
+const isFullScreen = ref(false)
+// Set by useFullScreen, which owns the history step and the browser's full screen.
+let leaveFullScreenHandler = null
+// Exits a view draws itself; the layout's floating exit stands in while there are none.
+const ownFullScreenExits = ref(0)
+const hasOwnFullScreenExit = computed(() => ownFullScreenExits.value > 0)
 
 // jsdom has no matchMedia.
 const overlayMedia = {
@@ -85,6 +92,28 @@ export function useLayout() {
     isSidebarVisible.value = visible
   }
 
+  function setFullScreen(fullScreen) {
+    isFullScreen.value = fullScreen
+  }
+
+  function setFullScreenLeave(handler) {
+    leaveFullScreenHandler = handler
+  }
+
+  function leaveFullScreen() {
+    leaveFullScreenHandler?.()
+  }
+
+  /** @returns {() => void} call when the view's exit is gone */
+  function registerFullScreenExit() {
+    ownFullScreenExits.value++
+    let registered = true
+    return () => {
+      if (registered) ownFullScreenExits.value--
+      registered = false
+    }
+  }
+
   function toggleAiChat() {
     isAiChatOpen.value = !isAiChatOpen.value
   }
@@ -96,11 +125,17 @@ export function useLayout() {
     isSidebarOverlay,
     isSidebarDrawerOpen,
     isAiChatOpen,
+    isFullScreen,
+    hasOwnFullScreenExit,
     toggleNav,
     toggleSidebar,
     showSidebar,
     hideSidebar,
     setSidebarVisible,
+    setFullScreen,
+    setFullScreenLeave,
+    leaveFullScreen,
+    registerFullScreenExit,
     toggleAiChat,
     closeAiChat,
   }

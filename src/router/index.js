@@ -3,6 +3,7 @@ import { requiredRightForTool } from '@/views/tools/toolRegistry'
 import { requiredRightForSection } from '@/views/configuration/configSections'
 import { setRouteTitle } from '@/utils/pageTitle'
 import { requiredRightsOf } from '@/router/routeAccess'
+import { fullScreenTarget, isFullScreenRoute, keepFullScreen } from '@/utils/fullScreen'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -61,13 +62,13 @@ const router = createRouter({
           path: 'dashboards/:dashboardId?',
           name: 'dashboards',
           component: () => import('@/views/dashboard/DashboardsView.vue'),
-          meta: { title: 'Dashboards', sidebar: true, fullBleed: true },
+          meta: { title: 'Dashboards', sidebar: true, fullBleed: true, fullScreen: true },
         },
         {
           path: 'network-maps/:mapId?',
           name: 'network-maps',
           component: () => import('@/views/network-maps/NetworkMapsView.vue'),
-          meta: { title: 'Network Maps', sidebar: true, fullBleed: true },
+          meta: { title: 'Network Maps', sidebar: true, fullBleed: true, fullScreen: true },
         },
         {
           path: 'templates/:objectId?/:viewId?/:entityId?',
@@ -196,14 +197,16 @@ router.afterEach(async (to, from, failure) => {
   const perspectiveStore = usePerspectiveStore()
   for (const root of PERSPECTIVE_ROOTS) {
     if (from.path.startsWith(root) && !to.path.startsWith(root)) {
-      perspectiveStore.savePath(root, from.fullPath)
+      // Coming back through the navigation does not reopen the full-screen view.
+      const last = isFullScreenRoute(from) ? router.resolve(fullScreenTarget(from, false)) : from
+      perspectiveStore.savePath(root, last.fullPath)
       break
     }
   }
   if (!failure) perspectiveStore.noteCatalogItem(to)
 })
 
-router.beforeEach(async (to) => {
+router.beforeEach(async (to, from) => {
   const { useAuthStore } = await import('@/stores/authStore')
   const authStore = useAuthStore()
   const requiresAuth = to.meta.requiresAuth !== false
@@ -226,6 +229,9 @@ router.beforeEach(async (to) => {
       return { name: 'forbidden', query: { right: keys[0], from: to.fullPath } }
     }
   }
+
+  // On Back and Forward the browser is already at `to`, which opens as it was.
+  if (window.history.state?.current !== to.fullPath) return keepFullScreen(to, from)
 })
 
 export default router

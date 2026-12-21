@@ -36,6 +36,7 @@ import NetworkMapPropertiesView from '@/components/network-maps/NetworkMapProper
 import NetworkMapGroupDetailView from '@/components/network-maps/NetworkMapGroupDetailView.vue'
 import NetworkMapsRootDetailView from '@/components/network-maps/NetworkMapsRootDetailView.vue'
 import DemoNoticeBanner from '@/components/common/DemoNoticeBanner.vue'
+import FullScreenButton from '@/components/common/FullScreenButton.vue'
 import QueryErrorState from '@/components/common/QueryErrorState.vue'
 import { DEMO_CONTENT_ENABLED } from '@/config/buildFlags'
 
@@ -83,6 +84,7 @@ import { activeMergeThreshold, configuredMergeThreshold } from '@/utils/networkM
 import { mapObjectEntries } from '@/utils/networkMapObjectList'
 import { buildCreateMenuItems } from '@/utils/createMenuItems'
 import { useObjectDeletionNavigation } from '@/composables/useObjectDeletionNavigation'
+import { useLayout } from '@/composables/useLayout'
 import { useWorkingState } from '@/composables/useWorkingState'
 import { useFilteredObjectTree } from '@/composables/useFilteredObjectTree'
 import { findNodeByPath } from '@/utils/objectTreeNavigation'
@@ -348,10 +350,24 @@ const activeToolsTab = ref('polls')
 const MAP_POLLS = pollTypesForClass('NetworkMap')
 
 const canvasRef = ref(null)
+const canvasAreaRef = ref(null)
 
 function handleFit() {
   canvasRef.value?.fitContent()
 }
+
+const { isFullScreen } = useLayout()
+// The browser's full screen resizes the window a moment after the layout changes.
+const FULL_SCREEN_SETTLE_MS = 1000
+
+watch(isFullScreen, async () => {
+  await nextTick()
+  if (!canvasAreaRef.value) return
+  // The next frame: the canvas follows the same resize in an observer of its own.
+  const observer = new ResizeObserver(() => requestAnimationFrame(handleFit))
+  observer.observe(canvasAreaRef.value)
+  setTimeout(() => observer.disconnect(), FULL_SCREEN_SETTLE_MS)
+})
 
 function handleZoomIn() {
   canvasRef.value?.zoomIn()
@@ -1818,6 +1834,7 @@ function handleEdgeContextMenu(event, edgeData) {
 
     <template v-else-if="mapData">
       <NetworkMapToolbar
+        v-if="!isFullScreen || layoutEditMode"
         :map-data="mapData"
         :is-fetching="fetchingMap && !loadingMap"
         :search-term="searchTerm"
@@ -1842,7 +1859,7 @@ function handleEdgeContextMenu(event, edgeData) {
         "
       />
 
-      <div v-if="isGeoCanvas" class="demo-bar">
+      <div v-if="isGeoCanvas && !isFullScreen" class="demo-bar">
         <span class="demo-label">
           <i class="pi pi-map" />
           Geo Map
@@ -1858,7 +1875,7 @@ function handleEdgeContextMenu(event, edgeData) {
         </span>
       </div>
 
-      <div v-else-if="isDemoMap && DEMO_CONTENT_ENABLED" class="demo-bar">
+      <div v-else-if="isDemoMap && DEMO_CONTENT_ENABLED && !isFullScreen" class="demo-bar">
         <span class="demo-label">
           <i class="pi pi-play-circle" />
           Demo
@@ -2045,7 +2062,12 @@ function handleEdgeContextMenu(event, edgeData) {
 
       <!-- Only `contextmenu`, which the Menu key raises too; the canvas owns its keys. -->
       <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -->
-      <div class="map-canvas-area" @contextmenu.prevent="handleCanvasContextMenu">
+      <div
+        ref="canvasAreaRef"
+        class="map-canvas-area"
+        :class="{ 'is-editing': layoutEditMode }"
+        @contextmenu.prevent="handleCanvasContextMenu"
+      >
         <!-- One flex column, so the gap below the controls holds however tall they get. -->
         <div class="canvas-controls-stack">
           <EditModeControls
@@ -2105,6 +2127,8 @@ function handleEdgeContextMenu(event, edgeData) {
         </div>
 
         <div class="zoom-controls">
+          <!-- Not in the toolbar, whose end is off screen on a phone. -->
+          <FullScreenButton />
           <Button
             icon="pi pi-expand"
             size="small"
@@ -2781,6 +2805,7 @@ function handleEdgeContextMenu(event, edgeData) {
   overflow: hidden;
   padding: 0.75rem;
   position: relative;
+  container: map-canvas / size;
 }
 
 /* The column spans the widest card and both heights; the empty stretch beside the narrow
@@ -3017,6 +3042,30 @@ function handleEdgeContextMenu(event, edgeData) {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
   pointer-events: none;
   min-width: 150px;
+}
+
+/* Too short for the side tools and the zoom controls on one edge, as on a phone held sideways. */
+@container map-canvas (height < 33rem) {
+  .zoom-controls {
+    right: auto;
+    left: 1.25rem;
+  }
+
+  .heatmap-legend {
+    left: 5rem;
+  }
+}
+
+/* Edit mode adds side tools. */
+@container map-canvas (height < 39rem) {
+  .is-editing .zoom-controls {
+    right: auto;
+    left: 1.25rem;
+  }
+
+  .is-editing .heatmap-legend {
+    left: 5rem;
+  }
 }
 
 .heatmap-legend-title {

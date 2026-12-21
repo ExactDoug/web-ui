@@ -6,6 +6,7 @@ import AppHeader from '@/components/layout/AppHeader.vue'
 import AppNavigation from '@/components/layout/AppNavigation.vue'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 import ErrorBoundary from '@/components/common/ErrorBoundary.vue'
+import FullScreenExit from '@/components/layout/FullScreenExit.vue'
 import RegionFocusHint from '@/components/layout/RegionFocusHint.vue'
 import ObjectIconPreviewBar from '@/components/objects/ObjectIconPreviewBar.vue'
 import GlobalSearch from '@/components/search/GlobalSearch.vue'
@@ -15,6 +16,7 @@ import {
   RAIL_WIDTH_COLLAPSED,
   useLayout,
 } from '@/composables/useLayout'
+import { useFullScreen } from '@/composables/useFullScreen'
 import { useAlarmFeed } from '@/composables/useAlarmFeed'
 import { useObjectStatusSync } from '@/composables/useObjectStatusSync'
 import { useObjectChangeStream } from '@/composables/useObjectChangeStream'
@@ -37,6 +39,7 @@ const { activeRegion } = useRegionFocus()
 useFilterShortcut()
 
 const route = useRoute()
+const { isFullScreen, leave: leaveFullScreen } = useFullScreen()
 const {
   isNavCollapsed,
   isSidebarVisible,
@@ -46,6 +49,7 @@ const {
   setSidebarVisible,
   showSidebar,
   hideSidebar,
+  hasOwnFullScreenExit,
 } = useLayout()
 
 watch(
@@ -83,6 +87,7 @@ const layoutClass = computed(() => ({
     isSidebarVisible.value && !isSidebarOverlay.value && isSidebarCollapsed.value,
   'sidebar-overlay': isOverlay.value,
   'sidebar-drawer-open': isDrawerOpen.value,
+  'full-screen': isFullScreen.value,
 }))
 
 function openSidebar() {
@@ -156,6 +161,7 @@ const isFullBleed = computed(() => !!route.meta.fullBleed)
         </ErrorBoundary>
       </div>
     </main>
+    <FullScreenExit v-if="isFullScreen && !hasOwnFullScreenExit" @leave="leaveFullScreen" />
     <RegionFocusHint :region="activeRegion" />
     <ObjectIconPreviewBar class="layout-footer" />
     <!-- Inside the layout for the custom-icon registry it provides. -->
@@ -306,5 +312,25 @@ const isFullBleed = computed(() => !!route.meta.fullBleed)
   inset: 0;
   z-index: 19;
   background: var(--p-mask-background, rgba(0, 0, 0, 0.4));
+}
+
+.default-layout.full-screen {
+  grid-template-areas:
+    'main'
+    'footer';
+  grid-template-rows: 1fr auto;
+  grid-template-columns: 1fr;
+}
+
+/* Hidden, not unmounted: the views teleport their trees into the sidebar. */
+.default-layout.full-screen
+  > :is(
+    .layout-header,
+    .layout-nav,
+    .layout-sidebar,
+    .layout-sidebar-reopen,
+    .layout-sidebar-backdrop
+  ) {
+  display: none;
 }
 </style>
