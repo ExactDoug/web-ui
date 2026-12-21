@@ -49,6 +49,7 @@ const {
   setSidebarVisible,
   showSidebar,
   hideSidebar,
+  hasOwnFullScreenExit,
 } = useLayout()
 
 watch(
@@ -160,7 +161,7 @@ const isFullBleed = computed(() => !!route.meta.fullBleed)
         </ErrorBoundary>
       </div>
     </main>
-    <FullScreenExit v-if="isFullScreen" @leave="leaveFullScreen" />
+    <FullScreenExit v-if="isFullScreen && !hasOwnFullScreenExit" @leave="leaveFullScreen" />
     <RegionFocusHint :region="activeRegion" />
     <ObjectIconPreviewBar class="layout-footer" />
     <!-- Inside the layout for the custom-icon registry it provides. -->

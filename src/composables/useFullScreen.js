@@ -16,7 +16,7 @@ const OPEN_OVERLAYS =
 export function useFullScreen() {
   const route = useRoute()
   const router = useRouter()
-  const { isFullScreen, setFullScreen } = useLayout()
+  const { isFullScreen, setFullScreen, setFullScreenLeave } = useLayout()
   /** The browser's full screen covers the page itself, not a video inside a widget. */
   let coversPage = false
 
@@ -60,10 +60,12 @@ export function useFullScreen() {
   onMounted(() => {
     document.addEventListener('fullscreenchange', onFullscreenChange)
     window.addEventListener('keydown', onKeydown)
+    setFullScreenLeave(leave)
   })
   onUnmounted(() => {
     document.removeEventListener('fullscreenchange', onFullscreenChange)
     window.removeEventListener('keydown', onKeydown)
+    setFullScreenLeave(null)
     if (coversPage) document.exitFullscreen()
     setFullScreen(false)
   })
