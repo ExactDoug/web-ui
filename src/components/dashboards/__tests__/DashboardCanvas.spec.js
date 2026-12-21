@@ -3,6 +3,8 @@ import { mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Tooltip from 'primevue/tooltip'
 
+// Reads the current route.
+vi.mock('@/components/common/FullScreenButton.vue', () => ({ default: { render: () => null } }))
 // The grid stubs still render their slots so a test can reach the widget stub inside.
 vi.mock('@/components/dashboards/DashboardWidget.vue', () => ({
   default: { name: 'DashboardWidgetStub', render: () => null },

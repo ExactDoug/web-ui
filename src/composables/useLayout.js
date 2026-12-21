@@ -23,6 +23,8 @@ const isSidebarVisible = ref(false)
 // User preference, independent of whether the current route offers a sidebar at all.
 const isSidebarCollapsed = ref(prefs.get('sidebarCollapsed', false) === true)
 const isAiChatOpen = ref(false)
+// The open map or dashboard without the console around it. Follows the address (useFullScreen).
+const isFullScreen = ref(false)
 
 // jsdom has no matchMedia.
 const overlayMedia = {
@@ -85,6 +87,10 @@ export function useLayout() {
     isSidebarVisible.value = visible
   }
 
+  function setFullScreen(fullScreen) {
+    isFullScreen.value = fullScreen
+  }
+
   function toggleAiChat() {
     isAiChatOpen.value = !isAiChatOpen.value
   }
@@ -96,11 +102,13 @@ export function useLayout() {
     isSidebarOverlay,
     isSidebarDrawerOpen,
     isAiChatOpen,
+    isFullScreen,
     toggleNav,
     toggleSidebar,
     showSidebar,
     hideSidebar,
     setSidebarVisible,
+    setFullScreen,
     toggleAiChat,
     closeAiChat,
   }

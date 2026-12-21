@@ -3,8 +3,14 @@ import { reactive, ref } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
-const route = reactive({ name: 'infrastructure', path: '/objects/1', params: {}, meta: {} })
-vi.mock('vue-router', () => ({ useRoute: () => route }))
+const route = reactive({
+  name: 'infrastructure',
+  path: '/objects/1',
+  params: {},
+  query: {},
+  meta: {},
+})
+vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({}) }))
 // The shell around the sidebar; their own imports reach the router.
 const empty = { default: { render: () => null } }
 vi.mock('@/components/layout/AppHeader.vue', () => empty)

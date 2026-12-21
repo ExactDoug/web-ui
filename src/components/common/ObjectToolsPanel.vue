@@ -198,13 +198,16 @@ function handleRunPoll() {
   flex-direction: column;
   background: var(--p-surface-overlay);
   border-left: 1px solid var(--p-surface-border);
-  box-shadow: -4px 0 20px color-mix(in srgb, #000 18%, transparent);
   transform: translateX(100%);
-  transition: transform 0.25s ease;
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease;
   contain: strict;
 }
 
+/* Shadow only when open: a closed panel's would reach into the page from the right edge. */
 .object-tools-panel.is-open {
+  box-shadow: -4px 0 20px color-mix(in srgb, #000 18%, transparent);
   transform: translateX(0);
 }
 
