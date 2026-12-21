@@ -21,6 +21,7 @@ import AssetLinkDialogs from '@/components/objects/AssetLinkDialogs.vue'
 import DeleteWithDciChoiceDialog from '@/components/objects/DeleteWithDciChoiceDialog.vue'
 import ReconnectingToast from '@/components/layout/ReconnectingToast.vue'
 import AlarmToast from '@/components/layout/AlarmToast.vue'
+import NewBuildToast from '@/components/layout/NewBuildToast.vue'
 import ActionFeedbackPill from '@/components/layout/ActionFeedbackPill.vue'
 import ReconnectingOverlay from '@/components/layout/ReconnectingOverlay.vue'
 import { useAuthStore } from '@/stores/authStore'
@@ -352,6 +353,7 @@ onUnmounted(() => {
     </template>
   </ConfirmDialog>
   <ReconnectingToast />
+  <NewBuildToast />
   <!-- Small confirmations for actions with no visible result of their own (see notifyAction). -->
   <ActionFeedbackPill />
   <!-- Full-screen blocker for intentional server events (shutdown, maintenance) -->
