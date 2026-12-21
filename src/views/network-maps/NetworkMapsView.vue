@@ -352,8 +352,6 @@ const MAP_POLLS = pollTypesForClass('NetworkMap')
 
 const canvasRef = ref(null)
 const canvasAreaRef = ref(null)
-const exportCanvasRef = ref(null)
-const exportMapData = ref(null)
 
 function handleFit() {
   canvasRef.value?.fitContent()
@@ -668,6 +666,9 @@ const mapViewState = computed(() => networkMapStore.viewState)
 const showEditPalette = computed(
   () => layoutEditMode.value && !isGeoCanvas.value && !(isDemoMap.value && DEMO_CONTENT_ENABLED),
 )
+
+const exportCanvasRef = ref(null)
+const exportMapData = ref(null)
 
 /** Link labels (skipped while links or labels are hidden) plus DCI container elements. */
 const mapDciSources = computed(() => {
@@ -1912,15 +1913,6 @@ function handleEdgeContextMenu(event, edgeData) {
         "
       />
 
-      <div v-if="exportMapData" class="map-svg-export-host" aria-hidden="true">
-        <NetworkMapCanvas
-          ref="exportCanvasRef"
-          :map-data="exportMapData"
-          :dci-values="mapDciValues"
-          :image-urls="mapImageUrls ?? {}"
-        />
-      </div>
-
       <div v-if="isGeoCanvas && !isFullScreen" class="demo-bar">
         <span class="demo-label">
           <i class="pi pi-map" />
@@ -2569,6 +2561,15 @@ function handleEdgeContextMenu(event, edgeData) {
           @link-updated="handleLinkBendPoints"
           @element-contextmenu="handleElementContextMenu"
           @viewport-change="mapContextMenuRef?.hide()"
+        />
+      </div>
+
+      <div v-if="exportMapData" class="map-svg-export-host" aria-hidden="true">
+        <NetworkMapCanvas
+          ref="exportCanvasRef"
+          :map-data="exportMapData"
+          :dci-values="mapDciValues"
+          :image-urls="mapImageUrls ?? {}"
         />
       </div>
 
