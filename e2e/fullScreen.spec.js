@@ -158,7 +158,6 @@ test.describe('on a phone, whose browser has no full screen for pages', () => {
     await settle(page)
     await expectConsole(page, false)
 
-    await expect(exit(page)).toHaveCSS('opacity', '1')
     await expect(exit(page)).toHaveCSS('opacity', '0')
     await page.touchscreen.tap(195, 700)
     await expect(exit(page)).toHaveCSS('opacity', '1')

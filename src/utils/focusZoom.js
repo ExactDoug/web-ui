@@ -1,5 +1,5 @@
-/** iPadOS reports itself as a Mac, but no Mac has a touch screen. */
-export function isIos() {
+/** iPadOS reports itself as a Mac; its touch points give it away. */
+function isIos() {
   return (
     /iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
@@ -7,9 +7,8 @@ export function isIos() {
 }
 
 /**
- * Stops iOS zooming into a tapped field. Only there: it would also turn off page pinch zoom on
- * Android, as it seems to in an iOS Home Screen app. The last viewport tag wins, and the served
- * one has to stay as it is: a head that differs from the served page means another build.
+ * Stops iOS zooming into a tapped field. iOS only: on Android it would turn off pinch zoom too.
+ * The last viewport tag wins, so the served one can stay as it is.
  */
 export function capFocusZoom() {
   if (!isIos()) return
