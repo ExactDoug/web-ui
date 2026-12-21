@@ -7,8 +7,8 @@ export function isIos() {
 }
 
 /**
- * Stops iOS zooming into a tapped field. Only there: iOS still allows a pinch past this limit,
- * Android does not. The last viewport tag wins, and the served one has to stay as it is: a head
+ * Stops iOS zooming into a tapped field. Only there: it would also turn off page pinch zoom on
+ * Android, as it seems to in an iOS Home Screen app. The last viewport tag wins, and the served one has to stay as it is: a head
  * that differs from the served page means another build.
  */
 export function capFocusZoom() {
