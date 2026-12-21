@@ -12,7 +12,7 @@ const props = defineProps({
   label: { type: String, required: true },
   /** Lucide icon component */
   icon: { type: [Object, Function], default: null },
-  /** 'power', 'cooling' or 'water' */
+  /** 'power', 'cooling', 'water' or 'traffic' */
   tone: { type: String, default: 'power' },
   /** Formatted value, '—' without one */
   value: { type: String, required: true },
@@ -20,15 +20,22 @@ const props = defineProps({
   note: { type: String, default: '' },
   /** Where the figure comes from, behind an info icon beside the label */
   info: { type: String, default: '' },
+  /** Plain card surface without the tinted gradient, to sit among dashboard-style blocks */
+  flat: { type: Boolean, default: false },
 })
 
-const TONE_CLASS = { power: 'PowerDomain', cooling: 'CoolingZone', water: 'Facility' }
+const TONE_CLASS = {
+  power: 'PowerDomain',
+  cooling: 'CoolingZone',
+  water: 'Facility',
+  traffic: 'ObservationPoint',
+}
 
 const hue = computed(() => ({ '--tile-hue': getClassIconColor(TONE_CLASS[props.tone]) }))
 </script>
 
 <template>
-  <section class="figure-tile" :style="hue">
+  <section class="figure-tile" :class="{ 'figure-tile--flat': flat }" :style="hue">
     <header class="figure-tile__header">
       <span class="figure-tile__title">
         <h3 class="figure-tile__label">{{ label }}</h3>
@@ -60,6 +67,12 @@ const hue = computed(() => ({ '--tile-hue': getClassIconColor(TONE_CLASS[props.t
     color-mix(in srgb, var(--tile-hue) 11%, var(--p-content-background)) 0%,
     var(--p-content-background) 65%
   );
+}
+
+.figure-tile--flat {
+  border-color: var(--p-surface-border);
+  border-radius: 8px;
+  background: var(--p-surface-card);
 }
 
 .figure-tile__header {

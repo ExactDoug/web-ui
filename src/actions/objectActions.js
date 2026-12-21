@@ -376,6 +376,18 @@ function buildOpenItems(ctx) {
       })
     })
   }
+  // Route-only view; without a point in the query it shows the node's busiest record.
+  items.push({
+    id: 'object.open.trafficConversations',
+    label: 'Traffic Conversations',
+    icon: 'app-icon-graph-star',
+    group: 'network',
+    priority: 92,
+    objectClasses: ['Node'],
+    isApplicable: (c) => c.object.observationPoints?.length > 0,
+    url: resolveHref(objectViewTarget(ctx.object, 'conversationMap')),
+    command: ({ actionContext }) => openObjectView(actionContext.object, 'conversationMap'),
+  })
   return [...items, ...openInspectionItems]
 }
 

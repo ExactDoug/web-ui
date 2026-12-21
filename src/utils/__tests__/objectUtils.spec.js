@@ -207,14 +207,16 @@ describe('withDocumentFields', () => {
     capabilities: { isNativeAgent: true },
     platformName: 'Linux-x86_64',
     state: { isDecommissioned: false },
+    observationPoints: [222],
   }
 
-  it("takes capabilities, platform and state from the object's document, the rest from the summary", () => {
+  it("takes capabilities, platform, state and observation points from the object's document, the rest from the summary", () => {
     expect(withDocumentFields(summary, [document])).toEqual({
       ...summary,
       capabilities: { isNativeAgent: true },
       platformName: 'Linux-x86_64',
       state: { isDecommissioned: false },
+      observationPoints: [222],
     })
   })
 
