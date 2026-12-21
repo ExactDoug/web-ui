@@ -19,6 +19,10 @@ export default defineConfig(({ mode }) => {
   const sourcemap = env.VITE_SOURCEMAP === 'true'
   const useVueDevTools = mode === 'development' && env.VITE_VUE_DEVTOOLS === 'true'
   const modules = parseModuleList(env.VITE_MODULES)
+  const allowedHosts = (env.VITE_ALLOWED_HOSTS ?? '')
+    .split(',')
+    .map((host) => host.trim())
+    .filter(Boolean)
 
   return {
     define: {
@@ -75,6 +79,8 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
+      // `vite preview` falls back to this list when `preview.allowedHosts` is unset.
+      allowedHosts,
       proxy: {
         '/api': {
           target: env.VITE_API_TARGET || 'http://localhost:8000',

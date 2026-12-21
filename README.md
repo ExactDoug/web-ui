@@ -116,6 +116,7 @@ server and the demo Docker image, and are never part of a bundle.
 | --- | --- | --- |
 | `VITE_API_BASE_URL` | `/api` | Base path the app calls |
 | `VITE_API_TARGET` | `http://localhost:8000` | Dev/preview proxy target |
+| `VITE_ALLOWED_HOSTS` | empty | Extra host names, comma-separated and bare (no scheme or port), that `yarn dev` and `vite preview` answer to; a leading `.` allows subdomains. `localhost` and IP addresses always work |
 | `VITE_USE_MOCKS` | `false` | Serve the API from `mocks/` |
 | `VITE_MODULES` | empty | Enterprise modules compiled into the build, e.g. `example`. Each module is a separate checkout of its own repository at `src/modules/<id>/`, which git ignores; an unknown id fails the build |
 | `VITE_FORCE_MODULES` | empty | Show these compiled-in modules even when the server does not report their component |
