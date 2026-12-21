@@ -20,6 +20,8 @@ import {
   Smartphone,
   Activity,
   Circle,
+  Radar,
+  ScanEye,
   Cloud,
   Cable,
   Radio,
@@ -313,6 +315,8 @@ const CLASS_ICON_MAP = {
   PowerDomain: 'pi pi-bolt',
   CoolingZone: 'pi pi-cloud',
   Room: 'pi pi-th-large',
+  TrafficObserver: 'pi pi-eye',
+  ObservationPoint: 'pi pi-eye',
 }
 
 export function getClassIcon(objectClass) {
@@ -361,6 +365,8 @@ const CLASS_ICON_COMPONENT = {
   PowerDomain: PlugZap,
   CoolingZone: Snowflake,
   Room: Grid3x3,
+  TrafficObserver: Radar,
+  ObservationPoint: ScanEye,
 }
 
 export function getClassIconComponent(objectClass) {
@@ -404,6 +410,8 @@ const CLASS_ICON_COLOR = {
   PowerDomain: 'var(--p-amber-400)',
   CoolingZone: 'var(--p-sky-400)',
   Room: 'var(--p-indigo-400)',
+  TrafficObserver: 'var(--p-violet-400)',
+  ObservationPoint: 'var(--p-violet-400)',
 }
 
 export function getClassIconColor(objectClass) {
@@ -429,6 +437,8 @@ const CLASS_LABEL_OVERRIDES = {
   TemplateGroup: 'Template Group',
   VPNConnector: 'VPN Connector',
   WirelessDomain: 'Wireless Domain',
+  TrafficObserver: 'Traffic Observer',
+  ObservationPoint: 'Observation Point',
 }
 
 export function getClassLabel(objectClass) {
@@ -455,9 +465,10 @@ export function getNavItem(apiObject) {
 }
 
 /**
- * Object summaries (tree rows, the selection) lack `capabilities`, `platformName` and `state`,
- * which menu items test (Take screenshot, agent log, MIB Explorer, Manage on a decommissioned
- * node); this borrows them from a loaded document of the same object.
+ * Object summaries (tree rows, the selection) lack `capabilities`, `platformName`, `state` and
+ * `observationPoints`, which menu items test (Take screenshot, agent log, MIB Explorer, Manage on
+ * a decommissioned node, traffic views); this borrows them from a loaded document of the same
+ * object.
  *
  * @param {object} summary
  * @param {Array<object|null|undefined>} documents - checked in order
@@ -467,8 +478,8 @@ export function withDocumentFields(summary, documents) {
   if (!summary) return summary
   const document = documents.find((doc) => doc && String(doc.id) === String(summary.id))
   if (!document) return summary
-  const { capabilities, platformName, state } = document
-  return { ...summary, capabilities, platformName, state }
+  const { capabilities, platformName, state, observationPoints } = document
+  return { ...summary, capabilities, platformName, state, observationPoints }
 }
 
 const NODE_LIKE_CLASSES = new Set(['Node', 'Cluster', 'MobileDevice', 'Sensor'])

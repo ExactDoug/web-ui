@@ -668,9 +668,22 @@ const agentLogView = computed(() =>
     : null,
 )
 
+const conversationMapView = computed(() =>
+  viewIdFromRoute.value === 'conversationMap'
+    ? {
+        id: 'conversationMap',
+        label: 'Traffic Conversations',
+        icon: 'app-icon-graph-star',
+        lockable: false,
+      }
+    : null,
+)
+
 /** Tabs open only while on their own route: never stored, and closing one always leaves. */
-const ROUTE_ONLY_VIEW_IDS = ['chart', 'agentLog']
-const routeOnlyViews = computed(() => [chartView.value, agentLogView.value].filter(Boolean))
+const ROUTE_ONLY_VIEW_IDS = ['chart', 'agentLog', 'conversationMap']
+const routeOnlyViews = computed(() =>
+  [chartView.value, agentLogView.value, conversationMapView.value].filter(Boolean),
+)
 
 // Associated dashboards and maps flagged "show as object view" appear as tabs rendered for this
 // object (legacy updateContextDashboardsAndMaps). Derived, never stored.
@@ -725,6 +738,10 @@ const DEFAULT_VISIBLE_VIEW_IDS = [
   'floorPlan',
   'power',
   'cooling',
+  'nodeTraffic',
+  'pointTraffic',
+  'conversations',
+  'observationPoints',
   ...ALL_OBJECT_VIEWS.filter((v) => v.defaultVisible).map((v) => v.id),
 ]
 
@@ -1425,6 +1442,11 @@ const viewComponents = {
   interfaces: () => import('./subviews/InterfacesView.vue'),
   radios: () => import('./subviews/RadiosView.vue'),
   wirelessStations: () => import('./subviews/WirelessStationsView.vue'),
+  pointTraffic: () => import('./subviews/ObservationPointTrafficView.vue'),
+  nodeTraffic: () => import('./subviews/NodeTrafficView.vue'),
+  conversations: () => import('./subviews/TrafficConversationsView.vue'),
+  observationPoints: () => import('./subviews/ObservationPointsView.vue'),
+  conversationMap: () => import('./subviews/TrafficConversationMapView.vue'),
   ports: () => import('./subviews/PortsView.vue'),
   topology: () => import('./subviews/TopologyView.vue'),
   arpCache: () => import('./subviews/ArpCacheView.vue'),

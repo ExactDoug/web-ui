@@ -349,6 +349,8 @@ function adaptNode(base, raw) {
     lastConfigBackupJobMessage: raw.lastConfigBackupJobMessage ?? '',
     // When the server deletes a decommissioned node; null when not decommissioned.
     decommissionTime: raw.decommissionTime ?? null,
+    // Observation points whose traffic analyzer sees this node; absent before netxms 7a474ccdd0.
+    observationPoints: Array.isArray(raw.observationPoints) ? raw.observationPoints : [],
   }
 }
 
@@ -626,6 +628,54 @@ export function adaptObject(raw) {
   return adapted
 }
 
+/**
+ * Traffic observer: a traffic analyzer instance. Runtime fields are null in a document read
+ * without runtime data.
+ * @param {object} base
+ * @param {object} raw
+ * @returns {object}
+ */
+function adaptTrafficObserver(base, raw) {
+  return {
+    ...base,
+    connectorName: raw.connectorName ?? '',
+    connectorLoaded: raw.connectorLoaded ?? null,
+    connectionState: raw.connectionState ?? 0,
+    lastDiscoveryTime: raw.lastDiscoveryTime ?? null,
+    lastDiscoveryStatus: raw.lastDiscoveryStatus ?? 0,
+    lastDiscoveryMessage: raw.lastDiscoveryMessage ?? '',
+    backendProduct: raw.backendProduct ?? '',
+    backendVersion: raw.backendVersion ?? '',
+    backendEdition: raw.backendEdition ?? '',
+    // Named booleans; servers before netxms e23de89108 sent a bitmask, read here as none.
+    capabilities:
+      raw.capabilities && typeof raw.capabilities === 'object' ? raw.capabilities : {},
+    syncConfig: raw.syncConfig ?? null,
+    linkedNodeId: raw.linkedNodeId ?? 0,
+  }
+}
+
+/**
+ * Observation point: an interface or flow exporter a traffic observer watches.
+ * @param {object} base
+ * @param {object} raw
+ * @returns {object}
+ */
+function adaptObservationPoint(base, raw) {
+  return {
+    ...base,
+    observerId: raw.observerId ?? 0,
+    externalId: raw.externalId ?? '',
+    pointType: raw.pointType ?? '',
+    inScope: raw.inScope === true,
+    samplingRate: raw.samplingRate ?? 0,
+    localNetworks: raw.localNetworks ?? '',
+    pointState: raw.pointState ?? 0,
+    providerState: raw.providerState ?? '',
+    lastDiscoveryTime: raw.lastDiscoveryTime ?? null,
+  }
+}
+
 function adaptByClass(base, raw) {
   switch (raw.class) {
     case 'Node':
@@ -665,6 +715,10 @@ function adaptByClass(base, raw) {
     case 'CoolingZone':
     case 'Room':
       return adaptDataCenterObject(base, raw)
+    case 'TrafficObserver':
+      return adaptTrafficObserver(base, raw)
+    case 'ObservationPoint':
+      return adaptObservationPoint(base, raw)
     default:
       return base
   }
