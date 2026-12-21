@@ -1,1 +1,12 @@
-{ "productName": "NetXMS", "htmlTitle": "NetXMS Console", "favicon": { "ico": "favicon.ico" } }
+{
+  "productName": "NetXMS",
+  "htmlTitle": "NetXMS Console",
+  "favicon": { "ico": "favicon.ico" },
+  "homeScreen": {
+    "appleTouchIcon": "icons/apple-touch-icon.png",
+    "icon192": "icons/icon-192.png",
+    "icon512": "icons/icon-512.png",
+    "themeColor": "#0e324e",
+    "backgroundColor": "#ffffff"
+  }
+}
