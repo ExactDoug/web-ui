@@ -8,6 +8,7 @@ const main = (page) => page.getByRole('main', { name: 'Content' })
 const canvas = (page) => page.locator('.network-map-canvas-wrap')
 const enter = (page) => page.getByRole('link', { name: 'Full screen' })
 const exit = (page) => page.getByRole('button', { name: 'Exit full screen' })
+const floatingExit = (page) => page.locator('.full-screen-exit')
 
 async function expectConsole(page, shown) {
   for (const pane of ['.layout-header', '.layout-nav']) {
@@ -45,8 +46,12 @@ test('a map fills the screen from the toolbar and comes back', async ({ page }) 
   expect(await page.evaluate(() => document.fullscreenElement === document.documentElement)).toBe(
     true,
   )
-  // The map's own tools stay.
+  // The map's own tools stay, and its full-screen button turns into the way out.
   await expect(page.getByRole('button', { name: 'Fit to view' })).toBeVisible()
+  await expect(
+    page.locator('.zoom-controls').getByRole('button', { name: 'Exit full screen' }),
+  ).toBeVisible()
+  await expect(floatingExit(page)).toHaveCount(0)
 
   await exit(page).click()
   await expect(page).toHaveURL(/\/network-maps\/604$/)
@@ -90,6 +95,15 @@ test('another map stays full screen, and Back opens each one as it was', async (
   await expectConsole(page, true)
 })
 
+test('a map group, with no map to draw, keeps the floating exit', async ({ page }) => {
+  await page.goto('/network-maps/599?fullscreen=1')
+  await expectConsole(page, false)
+  await expect(floatingExit(page)).toBeVisible()
+  await exit(page).click()
+  await expect(page).toHaveURL(/\/network-maps\/599$/)
+  await expectConsole(page, true)
+})
+
 test('a link opens a dashboard full screen, and Escape leaves it', async ({ page }) => {
   await page.goto('/dashboards/700?fullscreen=1')
   await settle(page)
@@ -105,7 +119,7 @@ test('a link opens a dashboard full screen, and Escape leaves it', async ({ page
 test.describe('on a phone, whose browser has no full screen for pages', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
 
-  test('the map fills the window, and a tap brings the exit back', async ({ page }) => {
+  test('the map fills the window and keeps its exit in reach', async ({ page }) => {
     await page.addInitScript(() => delete Element.prototype.requestFullscreen)
     await openMap(page)
     // A tap scrolls to its target first; a finger cannot, inside a clipped toolbar.
@@ -115,12 +129,25 @@ test.describe('on a phone, whose browser has no full screen for pages', () => {
     await expect(page.locator('.layout-sidebar-reopen')).toBeHidden()
     await expectFillsWindow(page, main(page))
 
+    await expect(exit(page)).toBeInViewport({ ratio: 1 })
+    await exit(page).tap()
+    await expect(page).toHaveURL(/\/network-maps\/604$/)
+    await expectConsole(page, true)
+  })
+
+  test("a dashboard's exit fades, and a tap brings it back", async ({ page }) => {
+    await page.addInitScript(() => delete Element.prototype.requestFullscreen)
+    await page.goto('/dashboards/700?fullscreen=1')
+    await settle(page)
+    await expectConsole(page, false)
+
     await expect(exit(page)).toHaveCSS('opacity', '1')
     await expect(exit(page)).toHaveCSS('opacity', '0')
     await page.touchscreen.tap(195, 700)
     await expect(exit(page)).toHaveCSS('opacity', '1')
+    await expect(page).toHaveURL(/\/dashboards\/700\?fullscreen=1$/)
     await exit(page).tap()
-    await expect(page).toHaveURL(/\/network-maps\/604$/)
+    await expect(page).toHaveURL(/\/dashboards\/700$/)
     await expectConsole(page, true)
   })
 
