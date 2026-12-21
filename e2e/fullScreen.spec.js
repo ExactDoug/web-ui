@@ -70,6 +70,26 @@ test('the navigation reopens the map with the console around it', async ({ page 
   await expect(page).toHaveURL(/\/network-maps\/604$/)
 })
 
+test('another map stays full screen, and Back opens each one as it was', async ({ page }) => {
+  await page.goto('/network-maps/604')
+  // By attribute: a role locator skips the tree while full screen hides it.
+  const tree = page.locator('[role="tree"]')
+  await tree.getByText('DC-Alpha Core Topology').click()
+  await expect(page).not.toHaveURL(/604/)
+  const second = page.url()
+  await enter(page).click()
+  await expectConsole(page, false)
+
+  // As a drill-down does: a plain route to the other map.
+  await tree.getByText('DC-Alpha Layered Map').dispatchEvent('click')
+  await expect(page).toHaveURL(/\/network-maps\/604\?fullscreen=1$/)
+  await page.goBack()
+  await expect(page).toHaveURL(`${second}?fullscreen=1`)
+  await page.evaluate(() => history.go(-2))
+  await expect(page).toHaveURL(/\/network-maps\/604$/)
+  await expectConsole(page, true)
+})
+
 test('a link opens a dashboard full screen, and Escape leaves it', async ({ page }) => {
   await page.goto('/dashboards/700?fullscreen=1')
   await settle(page)

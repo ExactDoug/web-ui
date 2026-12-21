@@ -3,7 +3,7 @@ import { requiredRightForTool } from '@/views/tools/toolRegistry'
 import { requiredRightForSection } from '@/views/configuration/configSections'
 import { setRouteTitle } from '@/utils/pageTitle'
 import { requiredRightsOf } from '@/router/routeAccess'
-import { fullScreenTarget, keepFullScreen } from '@/utils/fullScreen'
+import { fullScreenTarget, isFullScreenRoute, keepFullScreen } from '@/utils/fullScreen'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -198,7 +198,8 @@ router.afterEach(async (to, from, failure) => {
   for (const root of PERSPECTIVE_ROOTS) {
     if (from.path.startsWith(root) && !to.path.startsWith(root)) {
       // Coming back through the navigation does not reopen the full-screen view.
-      perspectiveStore.savePath(root, router.resolve(fullScreenTarget(from, false)).fullPath)
+      const last = isFullScreenRoute(from) ? router.resolve(fullScreenTarget(from, false)) : from
+      perspectiveStore.savePath(root, last.fullPath)
       break
     }
   }
@@ -229,7 +230,8 @@ router.beforeEach(async (to, from) => {
     }
   }
 
-  return keepFullScreen(to, from)
+  // On Back and Forward the browser is already at `to`, which opens as it was.
+  if (window.history.state?.current !== to.fullPath) return keepFullScreen(to, from)
 })
 
 export default router
