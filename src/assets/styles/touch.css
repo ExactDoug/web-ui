@@ -1,0 +1,29 @@
+/* Phones and tablets. Desktop pointers are unaffected. */
+
+html {
+  /* iOS enlarges text after a turn to landscape. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  /* No double-tap zoom; pinch zoom and the canvases' own gestures still work. */
+  touch-action: manipulation;
+}
+
+/* iOS Safari zooms into a focused field whose text is under 16px, and stays zoomed. */
+@media (pointer: coarse) {
+  input:not(
+    [type='checkbox'],
+    [type='radio'],
+    [type='range'],
+    [type='color'],
+    [type='file'],
+    [type='button'],
+    [type='submit'],
+    [type='reset'],
+    [type='image']
+  ),
+  select,
+  textarea,
+  .cm-editor {
+    font-size: max(16px, 1rem) !important;
+  }
+}
