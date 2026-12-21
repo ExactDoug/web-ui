@@ -32,6 +32,21 @@ beforeAll(() => {
     },
     { 'favicon.svg': '<svg/>', 'favicon-32.png': 'PNG', 'favicon.ico': 'ICO' },
   )
+  writeBrand(
+    'phone',
+    {
+      productName: 'Phone',
+      htmlTitle: 'Phone Console',
+      homeScreen: {
+        appleTouchIcon: 'touch.png',
+        icon192: '192.png',
+        icon512: '512.png',
+        themeColor: '#112233',
+        backgroundColor: '#ffffff',
+      },
+    },
+    { 'touch.png': 'TOUCH', '192.png': 'SMALL', '512.png': 'LARGE' },
+  )
   // A folder without a manifest is not a brand and must not be offered as one.
   fs.mkdirSync(path.join(brandsDir, 'not-a-brand'))
 })
@@ -83,7 +98,7 @@ describe('netxmsBrand', () => {
 
   it('fails on an unknown brand and lists the brands that exist', () => {
     expect(() => netxmsBrand({ brand: 'bogus', brandsDir })).toThrow(
-      /unknown brand "bogus"\. Available: acme, netxms$/,
+      /unknown brand "bogus"\. Available: acme, netxms, phone$/,
     )
   })
 
@@ -123,6 +138,62 @@ describe('netxmsBrand', () => {
     })
   })
 
+  describe('Home Screen files', () => {
+    function build(brand, { base = '/', command = 'build' } = {}) {
+      const plugin = netxmsBrand({ brand, brandsDir })
+      plugin.configResolved({ base, command })
+      const files = {}
+      const context = { emitFile: ({ fileName, source }) => (files[fileName] = String(source)) }
+      plugin.generateBundle.call(context, {}, {})
+      const links = plugin.transformIndexHtml(HTML).tags.map(({ attrs }) => [attrs.rel, attrs.href])
+      return { files, links }
+    }
+
+    it("writes the brand's icons and manifest, and links them", () => {
+      const { files, links } = build('phone')
+      expect(links).toEqual([
+        ['apple-touch-icon', '/apple-touch-icon.png'],
+        ['manifest', '/manifest.webmanifest'],
+      ])
+      expect(files).toMatchObject({
+        'apple-touch-icon.png': 'TOUCH',
+        'icons/icon-192.png': 'SMALL',
+        'icons/icon-512.png': 'LARGE',
+      })
+      expect(JSON.parse(files['manifest.webmanifest'])).toMatchObject({
+        id: '/',
+        name: 'Phone Console',
+        short_name: 'Phone',
+        start_url: '/',
+        display: 'standalone',
+        theme_color: '#112233',
+      })
+    })
+
+    it('keeps a sub-folder build inside its folder', () => {
+      const { files, links } = build('phone', { base: '/console/' })
+      expect(links.map(([, href]) => href)).toEqual([
+        '/console/apple-touch-icon.png',
+        '/console/manifest.webmanifest',
+      ])
+      const manifest = JSON.parse(files['manifest.webmanifest'])
+      expect([manifest.id, manifest.start_url, manifest.scope]).toEqual(Array(3).fill('/console/'))
+      expect(manifest.icons.map(({ src }) => src)).toEqual([
+        '/console/icons/icon-192.png',
+        '/console/icons/icon-512.png',
+      ])
+    })
+
+    it('writes only a favicon.ico for a brand without a Home Screen icon', () => {
+      expect(build('acme').files).toEqual({ 'favicon.ico': 'ICO' })
+      expect(build('netxms').files).toEqual({})
+    })
+
+    it('links no files on the dev server, which does not serve them', () => {
+      expect(build('phone', { command: 'serve' }).links).toEqual([])
+    })
+  })
+
   describe('bundle guard', () => {
     // generateBundle runs only when Vite writes a build, so this is the check every
     // `yarn build` makes, whatever import form brought another brand's file in.
@@ -133,6 +204,7 @@ describe('netxmsBrand', () => {
         'index.css': { type: 'asset' },
       }
       const context = {
+        emitFile() {},
         error(message) {
           throw new Error(message)
         },
