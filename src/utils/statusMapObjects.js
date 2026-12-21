@@ -37,3 +37,25 @@ export function sortStatusMapObjects(objects, sortBy) {
   }
   return [...objects].sort(byName)
 }
+
+/** Legacy ObjectStatusChartElement.filterObject */
+const STATUS_CHART_CLASSES = new Set(['Node', 'MobileDevice', 'Sensor', 'AccessPoint'])
+
+/** Normal to Unknown; Unmanaged, Disabled and Testing are left out, as legacy does. */
+const STATUS_CHART_STATUSES = [0, 1, 2, 3, 4, 5]
+
+/**
+ * The status chart's bars: devices anywhere under the root, each once, per status.
+ *
+ * @param {Array|undefined} tree - subtree nodes, the root left out
+ * @returns {Array<{ status: number, count: number }>} all six statuses, in order
+ */
+export function countDeviceStatuses(tree) {
+  const counts = new Map(STATUS_CHART_STATUSES.map((status) => [status, 0]))
+  for (const object of flattenUnique(tree ?? [])) {
+    if (STATUS_CHART_CLASSES.has(object.class) && counts.has(object.status)) {
+      counts.set(object.status, counts.get(object.status) + 1)
+    }
+  }
+  return STATUS_CHART_STATUSES.map((status) => ({ status, count: counts.get(status) }))
+}

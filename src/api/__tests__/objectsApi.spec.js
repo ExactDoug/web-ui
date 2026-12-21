@@ -12,7 +12,7 @@ vi.mock('@/stores/authStore', () => ({
   useAuthStore: () => ({ sessionGuid: 'test-session', logout: vi.fn() }),
 }))
 
-const { getObject } = await import('../objectsApi')
+const { getObject, getDciHistory } = await import('../objectsApi')
 
 beforeEach(() => {
   get.mockReset()
@@ -55,5 +55,25 @@ describe('getObject', () => {
 
     expect(get).toHaveBeenCalledWith('/v1/objects/abc', undefined)
     expect(post).not.toHaveBeenCalled()
+  })
+})
+
+describe('getDciHistory', () => {
+  it('names a table DCI cell by column and instance', () => {
+    getDciHistory(5, 9, { column: 'Free %', instance: 'C:', maxDataPoints: 1000 })
+
+    const url = new URL(get.mock.calls[0][0], 'http://x')
+    expect(url.pathname).toBe('/v1/objects/5/data-collection/9/history')
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      column: 'Free %',
+      instance: 'C:',
+      maxDataPoints: '1000',
+    })
+  })
+
+  it('sends an empty instance rather than none, which the server refuses', () => {
+    getDciHistory(5, 9, { column: 'Load' })
+
+    expect(new URL(get.mock.calls[0][0], 'http://x').searchParams.get('instance')).toBe('')
   })
 })

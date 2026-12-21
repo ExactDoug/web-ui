@@ -1,8 +1,11 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
 import {
+  parseColorDefinition,
   parseConfigColor,
+  readableTextOn,
   toApiColor,
+  toColorDefinition,
   bgrIntToHex,
   safeBgrIntToHex,
   hexToBgrInt,
@@ -78,5 +81,42 @@ describe('BGR int helpers', () => {
     expect(safeBgrIntToHex(4294967295)).toBeNull()
     expect(safeBgrIntToHex(null)).toBeNull()
     expect(safeBgrIntToHex(0)).toBe('#000000')
+  })
+})
+
+// Dashboard title and label colors, as legacy ColorConverter.parseColorDefinition / rgbToCss.
+describe('color definitions', () => {
+  it("reads '0x' as RGB here, unlike a BGR config int", () => {
+    expect(parseColorDefinition('0x2C5AA0')).toBe('#2c5aa0')
+    expect(parseConfigColor('0x2C5AA0')).toBe('#a05a2c')
+  })
+
+  it('reads #hex without the CSS shorthand, rgb() and names', () => {
+    expect(parseColorDefinition('#1f4e79')).toBe('#1f4e79')
+    expect(parseColorDefinition('#abc')).toBe('#000abc')
+    expect(parseColorDefinition('rgb(31, 78, 121)')).toBe('#1f4e79')
+    expect(parseColorDefinition('rgb(300,0,0)')).toBeNull()
+    expect(parseColorDefinition('White')).toBe('white')
+    expect(parseColorDefinition('')).toBeNull()
+    expect(parseColorDefinition(null)).toBeNull()
+  })
+
+  it('writes #rrggbb, never the shorthand', () => {
+    expect(toColorDefinition('#1F4E79')).toBe('#1f4e79')
+    expect(toColorDefinition('#f80')).toBe('#ff8800')
+    expect(toColorDefinition('white')).toBe('white')
+    expect(toColorDefinition(null)).toBeNull()
+  })
+})
+
+describe('readableTextOn', () => {
+  it('puts black on a light background and white on a dark one', () => {
+    expect(readableTextOn('#99c1f1')).toBe('#000000')
+    expect(readableTextOn('#1f4e79')).toBe('#ffffff')
+  })
+
+  it('leaves a color it cannot measure to the theme', () => {
+    expect(readableTextOn('white')).toBeNull()
+    expect(readableTextOn(null)).toBeNull()
   })
 })

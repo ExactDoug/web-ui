@@ -15,7 +15,9 @@ const valuesByNode = {
   ],
 }
 
+const answer = { data: ref({}), isPlaceholderData: ref(false) }
 const useDciValues = vi.fn(() => ({
+  ...answer,
   isLoading: ref(false),
   isError: ref(false),
   error: ref(null),
@@ -76,6 +78,27 @@ describe('useDciCurrentItems displayValue', () => {
       { nodeId: 10, dciId: 99, name: 'Deleted' },
     ])
     expect(items.map((item) => item.displayValue)).toEqual([null, null])
+  })
+})
+
+describe('useDciCurrentItems unavailable', () => {
+  const list = [
+    { nodeId: 10, dciId: 1, name: 'Traffic' },
+    { nodeId: 10, dciId: 99, name: 'Deleted' },
+  ]
+
+  it('marks a DCI the server left out of its answer', () => {
+    expect(itemsFor(list).map((item) => item.unavailable)).toEqual([false, true])
+  })
+
+  it('marks nothing before the first answer or while a changed list loads', () => {
+    answer.data.value = undefined
+    expect(itemsFor(list)[1].unavailable).toBe(false)
+
+    answer.data.value = {}
+    answer.isPlaceholderData.value = true
+    expect(itemsFor(list)[1].unavailable).toBe(false)
+    answer.isPlaceholderData.value = false
   })
 })
 

@@ -62,6 +62,29 @@ export function findColumnIndex(tableData, name) {
 }
 
 /**
+ * Each row's instance as the server names it in a table cell's history (`Table::
+ * buildInstanceString`): the instance columns' values joined by `~~~`, or `#<row>` when the table
+ * has no instance column.
+ *
+ * @param {object | null | undefined} tableData
+ * @returns {string[]}
+ */
+export function rowInstances(tableData) {
+  const keys = (tableData?.columns ?? []).flatMap((c, i) => (c.instanceColumn ? [i] : []))
+  return (tableData?.data ?? []).map((row, r) =>
+    keys.length ? keys.map((i) => row.values?.[i]?.value ?? '').join('~~~') : `#${r}`,
+  )
+}
+
+/**
+ * @param {object | null | undefined} tableData
+ * @returns {string[]} names of the columns that are not instance columns
+ */
+export function dataColumnNames(tableData) {
+  return (tableData?.columns ?? []).filter((c) => !c.instanceColumn).map((c) => c.name)
+}
+
+/**
  * As legacy TableComparisonChartElement.updateChart: rows with no instance are skipped, and a
  * non-numeric value counts as zero.
  *

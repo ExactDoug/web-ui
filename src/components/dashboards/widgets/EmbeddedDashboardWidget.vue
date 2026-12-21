@@ -5,6 +5,8 @@ import QueryErrorState from '@/components/common/QueryErrorState.vue'
 import { useDashboard } from '@/queries/useDashboardQueries'
 import { useDashboardContext } from '@/composables/useDashboardContext'
 import { isContextObjectId } from '@/utils/dashboardContext'
+import { computeRowTracks, tracksHeight } from '@/utils/dashboardUtils'
+import { fitsContentOf, getTypeDef, preferredHeightOf } from '@/utils/dashboardElements'
 import { useEmbedGuard, MAX_EMBED_DEPTH } from './embeddedDashboardContext'
 
 const props = defineProps({
@@ -21,7 +23,7 @@ const depthExceeded = computed(() => parentGuard.depth >= MAX_EMBED_DEPTH)
 
 // As in legacy: 0 or the context sentinel inherit the enclosing context object; any other id
 // replaces it.
-const { contextObjectId: enclosingContextId } = useDashboardContext()
+const { contextObjectId: enclosingContextId, contentSizedRows } = useDashboardContext()
 const embeddedContextId = computed(() => {
   const id = Number(cfg.value.contextObjectId) || 0
   return id === 0 || isContextObjectId(id) ? enclosingContextId.value : id
@@ -63,10 +65,28 @@ const {
 } = useDashboard(
   computed(() => (isCycle.value || depthExceeded.value ? null : activeDashboardId.value)),
 )
+
+const MIN_HEIGHT = 300
+
+// Where the enclosing row is sized by its elements, legacy gives an embedded dashboard its own
+// preferred height: the rows it would have if it scrolled. A heightHint overrides that.
+const naturalHeight = computed(() => {
+  const hint = Number(props.widget.raw?.layout?.heightHint) || 0
+  if (!contentSizedRows.value || hint > 0 || !dashboardData.value) return null
+  const tracks = computeRowTracks(
+    dashboardData.value.widgets,
+    (widget) => getTypeDef(widget.type).inline === true,
+    { scrollable: true, preferredHeight: preferredHeightOf, fitsContent: fitsContentOf },
+  )
+  return Math.max(MIN_HEIGHT, tracksHeight(tracks))
+})
 </script>
 
 <template>
-  <div class="embedded-dashboard-widget">
+  <div
+    class="embedded-dashboard-widget"
+    :style="naturalHeight ? { height: `${naturalHeight}px` } : undefined"
+  >
     <div v-if="!dashboardIds.length" class="embed-state">
       <i class="pi pi-objects-column" />
       <span>No dashboards configured</span>

@@ -5,6 +5,7 @@ import {
   serializeDashboard,
   updateWidgetConfig,
   createWidget,
+  legacyFlowPositions,
 } from '@/utils/dashboardAdapters'
 import { ELEMENT_TYPES, ELEMENT_TYPE_BY_KEY } from '@/utils/dashboardElements'
 
@@ -105,6 +106,59 @@ describe('adaptApiDashboard', () => {
     expect(a).toMatchObject({ x: 0, y: 0, w: 2 })
     expect(b).toMatchObject({ x: 2, y: 0, w: 2 })
     expect(c).toMatchObject({ x: 0, y: 1, w: 2 })
+  })
+
+  it('puts the next element beside a taller one, in the cells it leaves free', () => {
+    // "ATM Network Status": a 2x3 map to the right of two 1x1 elements, then a 2x2 status map
+    // and a full-width alarm viewer.
+    const spans = [
+      { w: 1, h: 1 },
+      { w: 1, h: 1 },
+      { w: 2, h: 3 },
+      { w: 2, h: 2 },
+      { w: 4, h: 1 },
+    ]
+    expect(legacyFlowPositions(spans, 4)).toEqual([
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 2, y: 0 },
+      { x: 0, y: 1 },
+      { x: 0, y: 3 },
+    ])
+  })
+
+  it('skips cells a spanning element above still holds', () => {
+    const spans = [
+      { w: 1, h: 2 },
+      { w: 1, h: 1 },
+      { w: 1, h: 1 },
+      { w: 1, h: 1 },
+    ]
+    expect(legacyFlowPositions(spans, 2)).toEqual([
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+      { x: 0, y: 2 },
+    ])
+  })
+
+  it('saves in an order that legacy lays out the same way', () => {
+    const elements = [
+      [1, 1],
+      [1, 1],
+      [2, 3],
+      [2, 2],
+      [4, 1],
+    ].map(([horizontalSpan, verticalSpan]) => ({
+      type: 0,
+      layout: { horizontalSpan, verticalSpan },
+      data: {},
+    }))
+    const board = adaptApiDashboard(makeObj({ numColumns: 4, elements }))
+    const saved = serializeDashboard(board).elements.map((e) => e.layout)
+
+    const spans = saved.map((l) => ({ w: l.horizontalSpan, h: l.verticalSpan }))
+    expect(legacyFlowPositions(spans, 4)).toEqual(saved.map((l) => ({ x: l.gridX, y: l.gridY })))
   })
 
   it('prefers explicit gridX/gridY when every element has them', () => {
@@ -321,6 +375,92 @@ describe('serializeDashboard', () => {
     expect(written).toMatchObject(template)
   })
 
+  it('writes an uncolored chart entry as UNSET, which legacy parses', () => {
+    const obj = makeObj({
+      elements: [
+        {
+          guid: 'uc',
+          type: 1,
+          data: { dciList: [{ nodeId: 7, dciId: 70, color: 'UNSET' }] },
+          layout: { horizontalSpan: 1, verticalSpan: 1 },
+        },
+      ],
+    })
+    const adapted = adaptApiDashboard(obj)
+    expect(adapted.widgets[0].config.dciList[0].color).toBeNull()
+
+    const [written] = serializeDashboard(adapted).elements[0].data.dciList
+    expect(written.color).toBe('UNSET')
+  })
+
+  it('writes title colors as legacy CSS definitions, not BGR ints', () => {
+    const obj = makeObj({
+      elements: [
+        {
+          guid: 'tc',
+          type: 1,
+          data: { title: 'CPU', titleBackground: '#e5aa7a', titleForeground: 'White' },
+          layout: { horizontalSpan: 1, verticalSpan: 1 },
+        },
+      ],
+    })
+    const adapted = adaptApiDashboard(obj)
+    expect(adapted.widgets[0].config).toMatchObject({
+      titleBackground: '#e5aa7a',
+      titleForeground: 'white',
+    })
+
+    const { data } = serializeDashboard(adapted).elements[0]
+    expect(data).toMatchObject({ titleBackground: '#e5aa7a', titleForeground: 'white' })
+  })
+
+  it('reads and writes label colors in the title fields, as legacy LabelConfig', () => {
+    const obj = makeObj({
+      elements: [
+        {
+          guid: 'lb',
+          type: 0,
+          data: {
+            title: 'Performance',
+            titleBackground: '#1f4e79',
+            titleForeground: '#ffffff',
+            titleFontSize: 2,
+          },
+          layout: { horizontalSpan: 1, verticalSpan: 1 },
+        },
+        {
+          guid: 'old',
+          type: 0,
+          data: { title: 'Old', foreground: '0x0000ff', background: '0xffffff' },
+          layout: { horizontalSpan: 1, verticalSpan: 1 },
+        },
+      ],
+    })
+    const adapted = adaptApiDashboard(obj)
+    expect(adapted.widgets[0].config).toMatchObject({
+      text: 'Performance',
+      background: '#1f4e79',
+      foreground: '#ffffff',
+      fontSize: 'lg',
+    })
+    // Pre-migration BGR form: 0x0000ff is red.
+    expect(adapted.widgets[1].config).toMatchObject({
+      foreground: '#ff0000',
+      background: '#ffffff',
+    })
+
+    const [label, old] = serializeDashboard(adapted).elements.map((e) => e.data)
+    expect(label).toMatchObject({
+      titleBackground: '#1f4e79',
+      titleForeground: '#ffffff',
+      titleFontSize: 2,
+    })
+    expect(old).toMatchObject({ titleForeground: '#ff0000', titleBackground: '#ffffff' })
+    // Legacy would copy a leftover 0x value over the title colors.
+    expect(old.foreground).toBeUndefined()
+    expect(old.background).toBeUndefined()
+  })
+
   it('reads and writes the table cell of a chart entry', () => {
     const cell = { nodeId: 7, dciId: 71, type: 2, column: 'FREE', instance: 'C:' }
     const obj = makeObj({
@@ -348,6 +488,60 @@ describe('serializeDashboard', () => {
     }
     const [written] = serializeDashboard(adapted).elements[0].data.dciList
     expect(written).toMatchObject({ dciId: 72, type: 1, column: '', instance: '' })
+  })
+
+  it('maps "Set Y base to min value" both ways, off when absent', () => {
+    const obj = makeObj({
+      elements: [
+        { guid: 'a', type: 1, layout: {}, data: { dciList: [], modifyYBase: true } },
+        { guid: 'b', type: 1, layout: {}, data: { dciList: [] } },
+      ],
+    })
+    const adapted = adaptApiDashboard(obj)
+    expect(adapted.widgets.map((w) => w.config.modifyYBase)).toEqual([true, false])
+    expect(serializeDashboard(adapted).elements.map((e) => e.data.modifyYBase)).toEqual([
+      true,
+      false,
+    ])
+  })
+
+  it('maps the gauge layout and color fields both ways', () => {
+    const obj = makeObj({
+      elements: [
+        {
+          guid: 'g',
+          type: 13,
+          layout: {},
+          data: {
+            dciList: [],
+            gaugeType: 3,
+            vertical: 'true',
+            colorMode: 1,
+            customColor: 0x7ec22e,
+            showLegend: false,
+            legendInside: true,
+          },
+        },
+      ],
+    })
+    const adapted = adaptApiDashboard(obj)
+    expect(adapted.widgets[0].config).toMatchObject({
+      gaugeType: 3,
+      vertical: true,
+      colorMode: 1,
+      customColor: '#2ec27e',
+      showLegend: false,
+      legendInside: true,
+    })
+    const [el] = serializeDashboard(adapted).elements
+    expect(el.data).toMatchObject({
+      gaugeType: 3,
+      vertical: true,
+      colorMode: 1,
+      customColor: 0x7ec22e,
+      showLegend: false,
+      legendInside: true,
+    })
   })
 
   it('keeps a scripted gauge element type and its unmodeled GaugeConfig fields', () => {

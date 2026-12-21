@@ -8,11 +8,14 @@ const DASHBOARD_CONTEXT_KEY = Symbol('dashboard-context')
 const NO_CONTEXT = Object.freeze({
   dashboardId: computed(() => null),
   contextObjectId: computed(() => null),
+  contentSizedRows: computed(() => false),
 })
 
 /**
  * @returns {{ dashboardId: import('vue').ComputedRef<number|null>,
- *   contextObjectId: import('vue').ComputedRef<number|null> }}
+ *   contextObjectId: import('vue').ComputedRef<number|null>,
+ *   contentSizedRows: import('vue').ComputedRef<boolean>}} `contentSizedRows`: the rows take
+ *   their elements' preferred heights (a scrollable board in view mode)
  */
 export function useDashboardContext() {
   return inject(DASHBOARD_CONTEXT_KEY, NO_CONTEXT)
@@ -33,11 +36,13 @@ export function useDashboardDelegate() {
  * @param {object} source
  * @param {import('vue').MaybeRefOrGetter<number|null>} source.dashboardId
  * @param {import('vue').MaybeRefOrGetter<number|null>} source.contextObjectId
+ * @param {import('vue').MaybeRefOrGetter<boolean>} [source.contentSizedRows]
  */
-export function provideDashboardContext({ dashboardId, contextObjectId }) {
+export function provideDashboardContext({ dashboardId, contextObjectId, contentSizedRows }) {
   const context = {
     dashboardId: computed(() => toValue(dashboardId) ?? null),
     contextObjectId: computed(() => Number(toValue(contextObjectId)) || null),
+    contentSizedRows: computed(() => toValue(contentSizedRows) === true),
   }
   provide(DASHBOARD_CONTEXT_KEY, context)
   return context

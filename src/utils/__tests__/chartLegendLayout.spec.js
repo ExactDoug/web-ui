@@ -27,8 +27,9 @@ describe('resolveLegendLayout', () => {
     expect(layout({ showLegend: false, extendedLegend: true }).mode).toBe('none')
   })
 
-  it('hides the plain legend for a single series but keeps the stats table', () => {
-    expect(layout({ seriesCount: 1 }).mode).toBe('none')
+  // Legacy Chart.java draws the legend whenever it is on, whatever the series count.
+  it('shows the legend for a single series', () => {
+    expect(layout({ seriesCount: 1 }).mode).toBe('plain')
     expect(layout({ seriesCount: 1, extendedLegend: true }).mode).toBe('extended')
   })
 

@@ -9,7 +9,8 @@ import { dciValueItem } from '@/utils/dciValues'
 
 /**
  * Current value of each DCI in a widget's dciList, as chart items. Reads with the dashboard as
- * delegate, as the legacy client does.
+ * delegate, as the legacy client does. An item the server did not serve has value 0 and
+ * `unavailable` set.
  *
  * @param {import('vue').Ref<object>} cfg - widget config (dciList, refreshRate)
  * @param {object} theme - useChartTheme() instance
@@ -36,6 +37,9 @@ export function useDciCurrentItems(cfg, theme) {
   }
 
   const matches = computed(() => items.value.map((item) => values.valueOf(item)))
+  // The server leaves out what it refuses: a deleted DCI or object, or one this user cannot read.
+  // While a changed list loads, the previous answer stands in and proves nothing.
+  const answered = computed(() => values.data.value != null && !values.isPlaceholderData.value)
 
   const { mappedValue } = useDciValueMapping(() => matches.value.filter(Boolean))
 
@@ -50,6 +54,8 @@ export function useDciCurrentItems(cfg, theme) {
       return {
         name: dci.name || match?.description || `DCI ${dci.dciId}`,
         value: match ? Number(match.value) || 0 : 0,
+        unavailable: answered.value && !match,
+        thresholdSeverity: match?.hasActiveThreshold ? (match.threshold?.currentSeverity ?? 0) : 0,
         color: dci.color ?? theme.seriesColor(i),
         unitName: match?.unitName ?? '',
         mappedValue: mappedValue(match),

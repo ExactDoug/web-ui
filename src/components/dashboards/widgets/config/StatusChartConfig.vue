@@ -14,6 +14,13 @@ const { form } = useWidgetEditor()
     v-model:object-name="form.objectName"
   />
 
+  <label class="wpd-check-row" for="wpd-sc-legend">
+    <span @click.stop>
+      <Checkbox input-id="wpd-sc-legend" v-model="form.showLegend" :binary="true" />
+    </span>
+    Show legend
+  </label>
+
   <label class="wpd-check-row" for="wpd-sc-transposed">
     <span @click.stop>
       <Checkbox input-id="wpd-sc-transposed" v-model="form.transposed" :binary="true" />

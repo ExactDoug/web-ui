@@ -1194,11 +1194,11 @@ function onHeaderPointerDown(event, col) {
   gap: 0.125rem;
 }
 
-.app-table-paginator--compact :deep(.p-paginator-nav-button),
-.app-table-paginator--compact :deep(.p-paginator-page) {
-  width: 1.75rem;
-  height: 1.75rem;
-  min-width: 1.75rem;
+.app-table-paginator--compact :deep(.p-paginator-prev),
+.app-table-paginator--compact :deep(.p-paginator-next) {
+  width: 1.5rem;
+  height: 1.5rem;
+  min-width: 1.5rem;
 }
 
 .app-table-wrap--fit {

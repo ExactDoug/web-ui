@@ -1,7 +1,7 @@
 <script setup>
 // Latest value of each DCI, read from the last point of the already-fetched history rather
 // than a current-values request per object.
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
@@ -11,6 +11,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import ChartValueLegend from '@/components/common/ChartValueLegend.vue'
 import { useChartTheme, formatWithMultiplier } from '@/utils/chartTheme'
 import { buildBarOption, buildPieOption } from '@/utils/chartOptions'
+import { useElementSize } from '@/composables/useElementSize'
 
 use([CanvasRenderer, BarChart, PieChart, GridComponent, TooltipComponent])
 
@@ -52,6 +53,9 @@ const pieUnusable = computed(
   () => props.type === 'pie' && items.value.some((item) => item.value < 0),
 )
 
+const plotRef = ref(null)
+const { width: plotWidth } = useElementSize(plotRef)
+
 const chartOption = computed(() => {
   if (props.type === 'pie') {
     return buildPieOption({ items: items.value, doughnut: true, showTotal: true, theme })
@@ -61,6 +65,7 @@ const chartOption = computed(() => {
     transposed: true,
     theme,
     valueFormatter: formatWithMultiplier,
+    plotWidth: plotWidth.value,
   })
 })
 </script>
@@ -80,7 +85,7 @@ const chartOption = computed(() => {
   />
   <div v-else class="comparison-chart" :class="`comparison-chart--legend-${legendPlace}`">
     <!-- `notMerge`: bar and pie share one instance, and a merge leaves the bar's axis behind. -->
-    <div class="comparison-chart__plot">
+    <div ref="plotRef" class="comparison-chart__plot">
       <VChart class="chart" :option="chartOption" :update-options="{ notMerge: true }" autoresize />
     </div>
     <ChartValueLegend

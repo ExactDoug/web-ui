@@ -4,17 +4,23 @@ import { useRoute } from 'vue-router'
 import Button from 'primevue/button'
 import AiChatTranscript from '@/components/ai/AiChatTranscript.vue'
 import AiChatComposer from '@/components/ai/AiChatComposer.vue'
+import AiChatHistoryList from '@/components/ai/AiChatHistoryList.vue'
 import ObjectIcon from '@/components/objects/ObjectIcon.vue'
 import { useLayout } from '@/composables/useLayout'
 import { useAiChat } from '@/composables/useAiChat'
+import { useNavTarget } from '@/composables/useNavTarget'
 import { useResizeHandle } from '@/composables/useResizeHandle'
+import { useAiChats } from '@/queries/useAiQueries'
 import { useObject } from '@/queries/useObjectQueries'
-import { objectIdFromRoute } from '@/utils/routeTargets'
+import { aiTarget, objectIdFromRoute } from '@/utils/routeTargets'
 
 const { isAiChatOpen } = useLayout()
+const chat = useAiChat()
 const {
+  chatId,
   messages,
   isThinking,
+  isLoading,
   pendingQuestion,
   currentTool,
   contextUsage,
@@ -22,10 +28,37 @@ const {
   hasConversation,
   sendMessage,
   answerQuestion,
-  clearMessages,
   exportChat,
   start,
-} = useAiChat()
+} = chat
+
+const { supported: historySupported } = useAiChats({ enabled: isAiChatOpen })
+const { linkBindings } = useNavTarget()
+
+/** The saved chats take the panel's place, with a way back to the conversation. */
+const showingHistory = ref(false)
+const composerRef = ref(null)
+
+function closePanel() {
+  isAiChatOpen.value = false
+  showingHistory.value = false
+}
+
+function openSavedChat(saved) {
+  chat.openChat(saved.id)
+  showingHistory.value = false
+}
+
+function startNewChat() {
+  if (historySupported.value) chat.newChat()
+  else chat.clearMessages()
+  composerRef.value?.focus()
+}
+
+/** The chat in the AI perspective; the panel closes, the conversation goes on there. */
+const perspectiveTarget = computed(() =>
+  chatId.value != null ? aiTarget('chat', { chatId: chatId.value }) : null,
+)
 
 const panelWidth = ref(520)
 
@@ -72,12 +105,61 @@ const { isResizing, handleBindings: resizeBindings } = useResizeHandle({
   >
     <div class="ai-resize-handle" v-bind="resizeBindings" />
 
-    <div class="ai-panel-header">
+    <div v-if="showingHistory" class="ai-panel-header">
+      <Button
+        label="Chats"
+        icon="pi pi-arrow-left"
+        text
+        severity="secondary"
+        size="small"
+        aria-label="Back to the chat"
+        @click="showingHistory = false"
+      />
+      <div class="ai-panel-actions">
+        <Button
+          icon="pi pi-times"
+          text
+          severity="secondary"
+          aria-label="Close"
+          v-tooltip.bottom="'Close'"
+          @click="closePanel"
+        />
+      </div>
+    </div>
+    <div v-else class="ai-panel-header">
       <span class="ai-panel-title">
         <i class="pi pi-sparkles" />
         AI Assistant
       </span>
       <div class="ai-panel-actions">
+        <Button
+          v-if="historySupported"
+          icon="pi pi-history"
+          text
+          severity="secondary"
+          v-tooltip.bottom="'Chat history'"
+          aria-label="Chat history"
+          @click="showingHistory = true"
+        />
+        <Button
+          v-if="perspectiveTarget && hasConversation"
+          as="a"
+          icon="pi pi-window-maximize"
+          text
+          severity="secondary"
+          v-tooltip.bottom="'Open in AI perspective'"
+          aria-label="Open in AI perspective"
+          v-bind="linkBindings(perspectiveTarget, closePanel)"
+        />
+        <Button
+          icon="pi pi-plus"
+          text
+          severity="secondary"
+          v-tooltip.bottom="'New chat'"
+          aria-label="New chat"
+          :disabled="!hasConversation && !isThinking"
+          @click="startNewChat"
+        />
         <Button
           icon="pi pi-download"
           text
@@ -88,55 +170,63 @@ const { isResizing, handleBindings: resizeBindings } = useResizeHandle({
           @click="exportChat()"
         />
         <Button
-          icon="pi pi-trash"
-          text
-          severity="secondary"
-          v-tooltip.bottom="'Clear chat'"
-          aria-label="Clear chat"
-          :disabled="!hasConversation && !isThinking"
-          @click="clearMessages"
-        />
-        <Button
           icon="pi pi-times"
           text
           severity="secondary"
           aria-label="Close"
           v-tooltip.bottom="'Close'"
-          @click="isAiChatOpen = false"
+          @click="closePanel"
         />
       </div>
     </div>
 
-    <AiChatTranscript
-      :messages="messages"
-      :is-thinking="isThinking"
-      :pending-question="pendingQuestion"
-      :current-tool="currentTool"
-      :error="error"
-      @answer="answerQuestion"
+    <AiChatHistoryList
+      v-if="showingHistory"
+      class="ai-panel-history"
+      :current-chat-id="chatId"
+      @open="openSavedChat"
+      @navigate="closePanel"
     />
 
-    <AiChatComposer :disabled="isThinking" :context-usage="contextUsage" @send="handleSend">
-      <template #context>
-        <div
-          class="ai-context"
-          v-tooltip.top="
-            chatContext
-              ? 'Sent with your messages, so the assistant knows what you are looking at'
-              : 'Open an object to ask about it'
-          "
-        >
-          <span class="ai-context-label">Context:</span>
-          <template v-if="chatContext">
-            <ObjectIcon v-if="contextObject" :object="contextObject" class="ai-context-icon" />
-            <span class="ai-context-name">{{
-              contextObject?.name ?? `[${chatContext.object_id}]`
-            }}</span>
-          </template>
-          <span v-else class="ai-context-none">None</span>
-        </div>
-      </template>
-    </AiChatComposer>
+    <!-- Hidden, not unmounted, behind the history: the draft and the scroll position stay. -->
+    <div v-show="!showingHistory" class="ai-panel-chat">
+      <AiChatTranscript
+        :messages="messages"
+        :is-thinking="isThinking"
+        :pending-question="pendingQuestion"
+        :current-tool="currentTool"
+        :error="error"
+        :loading="isLoading"
+        @answer="answerQuestion"
+      />
+
+      <AiChatComposer
+        ref="composerRef"
+        :disabled="isThinking || isLoading"
+        :context-usage="contextUsage"
+        @send="handleSend"
+      >
+        <template #context>
+          <div
+            class="ai-context"
+            v-tooltip.top="
+              chatContext
+                ? 'Sent with your messages, so the assistant knows what you are looking at'
+                : 'Open an object to ask about it'
+            "
+          >
+            <span class="ai-context-label">Context:</span>
+            <template v-if="chatContext">
+              <ObjectIcon v-if="contextObject" :object="contextObject" class="ai-context-icon" />
+              <span class="ai-context-name">{{
+                contextObject?.name ?? `[${chatContext.object_id}]`
+              }}</span>
+            </template>
+            <span v-else class="ai-context-none">None</span>
+          </div>
+        </template>
+      </AiChatComposer>
+    </div>
   </div>
 </template>
 
@@ -211,6 +301,17 @@ const { isResizing, handleBindings: resizeBindings } = useResizeHandle({
 .ai-panel-actions {
   display: flex;
   gap: 0.125rem;
+}
+
+.ai-panel-chat,
+.ai-panel-history {
+  flex: 1;
+  min-height: 0;
+}
+
+.ai-panel-chat {
+  display: flex;
+  flex-direction: column;
 }
 
 /* Context, in the composer toolbar */

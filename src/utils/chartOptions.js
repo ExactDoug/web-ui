@@ -4,8 +4,34 @@
 import { escapeHtml } from '@/utils/sanitize'
 
 /**
- * @typedef {{ name: string, value: number, color?: string }} ChartItem
+ * @typedef {{ name: string, value: number, color?: string, unavailable?: boolean }} ChartItem
+ *   `unavailable`: the server did not serve it (value 0)
  */
+
+const UNAVAILABLE = 'Unavailable'
+
+const GRID_LEFT = 8
+const GRID_RIGHT = 16
+/** Room the value axis labels take beside the plot, roughly ("1.5 K"). */
+const VALUE_LABEL_BAND = 40
+/** Under this, a truncated label says nothing: ECharts skips labels instead. */
+const MIN_LABEL_WIDTH = 28
+
+/**
+ * Every category keeps its label, cut to its own column, where the ECharts default would drop
+ * labels that collide. Side labels (transposed) get a share of the width instead.
+ *
+ * @param {number} count
+ * @param {number} plotWidth - px, 0 when unmeasured
+ * @param {boolean} transposed
+ */
+function categoryLabelLayout(count, plotWidth, transposed) {
+  if (!plotWidth || !count) return {}
+  if (transposed) return { width: Math.floor(plotWidth * 0.35), overflow: 'truncate' }
+  const width = Math.floor((plotWidth - GRID_LEFT - GRID_RIGHT - VALUE_LABEL_BAND) / count) - 6
+  if (width < MIN_LABEL_WIDTH) return {}
+  return { interval: 0, hideOverlap: false, width, overflow: 'truncate' }
+}
 
 /**
  * @param {object} opts
@@ -14,8 +40,16 @@ import { escapeHtml } from '@/utils/sanitize'
  * @param {boolean} [opts.tube] - thick rounded bars on a background track
  * @param {object} opts.theme - snapshot from useChartTheme()
  * @param {(value: number) => string} [opts.valueFormatter]
+ * @param {number} [opts.plotWidth] - px of the chart element, 0 when unmeasured
  */
-export function buildBarOption({ items, transposed = false, tube = false, theme, valueFormatter }) {
+export function buildBarOption({
+  items,
+  transposed = false,
+  tube = false,
+  theme,
+  valueFormatter,
+  plotWidth = 0,
+}) {
   const names = items.map((d) => d.name)
   const axis = theme.axisStyle.value
   const format = valueFormatter ?? ((v) => v)
@@ -23,7 +57,10 @@ export function buildBarOption({ items, transposed = false, tube = false, theme,
   const categoryAxis = {
     type: 'category',
     data: names,
+    // Legacy draws horizontal bars top down, in the legend's order.
+    inverse: transposed,
     ...axis,
+    axisLabel: { ...axis.axisLabel, ...categoryLabelLayout(names.length, plotWidth, transposed) },
     splitLine: { show: false },
   }
   const valueAxis = {
@@ -41,16 +78,18 @@ export function buildBarOption({ items, transposed = false, tube = false, theme,
       trigger: 'axis',
       confine: true,
       ...theme.tooltipStyle.value,
-      valueFormatter: format,
+      valueFormatter: (value, dataIndex) =>
+        items[dataIndex]?.unavailable ? UNAVAILABLE : format(value),
     },
     legend: { show: false },
-    grid: { left: 8, right: 16, top: 12, bottom: 4, containLabel: true },
+    grid: { left: GRID_LEFT, right: GRID_RIGHT, top: 12, bottom: 4, containLabel: true },
     xAxis: transposed ? valueAxis : categoryAxis,
     yAxis: transposed ? categoryAxis : valueAxis,
     series: [
       {
         type: 'bar',
-        barMaxWidth: tube ? 28 : 40,
+        // Half the category, wider than a thin column, narrower than legacy's near-full width.
+        ...(tube ? { barMaxWidth: 28 } : { barCategoryGap: '50%', barMaxWidth: 72 }),
         showBackground: tube,
         backgroundStyle: tube ? { color: theme.ink.value.grid, borderRadius: 14 } : undefined,
         itemStyle: {
@@ -60,6 +99,18 @@ export function buildBarOption({ items, transposed = false, tube = false, theme,
           value: d.value,
           name: d.name,
           itemStyle: { color: d.color ?? theme.seriesColor(i) },
+          // Where its bar would be, so the empty column does not read as a zero.
+          ...(d.unavailable
+            ? {
+                label: {
+                  show: true,
+                  position: transposed ? 'right' : 'top',
+                  formatter: UNAVAILABLE,
+                  color: theme.ink.value.muted,
+                  fontSize: 11,
+                },
+              }
+            : {}),
         })),
       },
     ],

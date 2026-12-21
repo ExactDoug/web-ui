@@ -1,6 +1,12 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
-import { tableDataToGrid, findColumnIndex, columnValues } from '../tableData'
+import {
+  tableDataToGrid,
+  findColumnIndex,
+  columnValues,
+  rowInstances,
+  dataColumnNames,
+} from '../tableData'
 
 const TABLE = {
   columns: [
@@ -124,5 +130,42 @@ describe('columnValues', () => {
         'SPEED',
       ),
     ).toEqual([])
+  })
+})
+
+describe('rowInstances', () => {
+  const row = (...cells) => ({ values: cells.map((value) => ({ value })) })
+
+  it('joins the instance columns with ~~~, as the server names a cell row', () => {
+    const table = {
+      columns: [
+        { name: 'IFACE', instanceColumn: true },
+        { name: 'IN', instanceColumn: false },
+        { name: 'VLAN', instanceColumn: true },
+      ],
+      data: [row('eth0', '12', '10'), row('eth1', '7', '')],
+    }
+    expect(rowInstances(table)).toEqual(['eth0~~~10', 'eth1~~~'])
+  })
+
+  it('names rows by position when the table has no instance column', () => {
+    const table = { columns: [{ name: 'VALUE' }], data: [row('1'), row('2')] }
+    expect(rowInstances(table)).toEqual(['#0', '#1'])
+  })
+
+  it('is empty for no table', () => {
+    expect(rowInstances(null)).toEqual([])
+  })
+})
+
+describe('dataColumnNames', () => {
+  it('lists the columns that are not instance columns', () => {
+    const table = {
+      columns: [
+        { name: 'Name', instanceColumn: true },
+        { name: 'Value', instanceColumn: false },
+      ],
+    }
+    expect(dataColumnNames(table)).toEqual(['Value'])
   })
 })

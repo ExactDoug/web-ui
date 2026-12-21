@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { readableTextOn } from '@/utils/colorUtils'
 
 const props = defineProps({
   widget: { type: Object, required: true },
@@ -18,7 +19,8 @@ const style = computed(() => ({
   justifyContent:
     { left: 'flex-start', center: 'center', right: 'flex-end' }[cfg.value.align ?? 'center'] ??
     'center',
-  color: cfg.value.foreground ?? undefined,
+  // Without its own text color, the one that reads on the background, as in a widget title.
+  color: cfg.value.foreground ?? readableTextOn(cfg.value.background) ?? undefined,
   background: cfg.value.background ?? undefined,
 }))
 </script>

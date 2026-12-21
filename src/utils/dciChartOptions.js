@@ -2,6 +2,7 @@ import { escapeHtml } from '@/utils/sanitize'
 import { formatDateTime, formatDurationCompact, formatTimeShort } from '@/utils/timeFormat'
 import { formatWithMultiplier, timeAxisSplitNumber } from '@/utils/chartTheme'
 import { percentile, resolveTimeRange } from '@/utils/dciChartModel'
+import { withGapBreaks } from '@/utils/chartGaps'
 
 /**
  * @typedef {object} ChartSeries
@@ -9,6 +10,10 @@ import { percentile, resolveTimeRange } from '@/utils/dciChartModel'
  * @property {Array<{ timestamp: string|number, value?: number, avg?: number, min?: number, max?: number }>} values
  * @property {string} [unitName]
  * @property {boolean} [aggregated] - rows carry avg/min/max, so a band can be drawn
+ * @property {number} [bucketSize] - ms, on a bucketed read
+ * @property {string} [tierServed]
+ * @property {number} [pollingInterval] - seconds
+ * @property {boolean} [storeChangesOnly]
  * @property {string} [color] - explicit colour; falls back to the theme's slot colour
  */
 
@@ -41,13 +46,27 @@ function timestampOf(row) {
 }
 
 /**
+ * @param {ChartSeries['values']} [rows] - a history response's values, newest first as the
+ *   server sends them
+ * @param {boolean} [invert] - negate the values (a chart entry's "invert values")
+ * @returns {Array<[number, number]>} [ms, value], oldest first
+ */
+export function historyPoints(rows, invert = false) {
+  return (rows ?? [])
+    .map((row) => [timestampOf(row), invert ? -pointValue(row) : pointValue(row)])
+    .sort((a, b) => a[0] - b[0])
+}
+
+/**
  * @param {object} model - see utils/dciChartModel
  * @param {ChartSeries[]} series
  * @param {object} theme - snapshot from useChartTheme()
  * @param {number} [plotWidth] - plot width in px, for time axis tick density (0 = unknown)
+ * @param {{ from: number, to: number } | null} [timeWindow] - ms; the axis spans it even where the
+ *   series have no samples
  * @returns {object} ECharts option
  */
-export function buildLineChartOption(model, series, theme, plotWidth = 0) {
+export function buildLineChartOption(model, series, theme, plotWidth = 0, timeWindow = null) {
   const render = model.render ?? {}
   const axis = theme.axisStyle.value
   const unit = series.find((s) => s.unitName)?.unitName ?? ''
@@ -76,7 +95,7 @@ export function buildLineChartOption(model, series, theme, plotWidth = 0) {
           symbol: 'none',
           lineStyle: { opacity: 0 },
           tooltip: { show: false },
-          data: rows.map((row) => [timestampOf(row), Number(row.min)]),
+          data: withGapBreaks(rows.map((row) => [timestampOf(row), Number(row.min)]), s),
         },
         {
           name: `${s.name} (band)`,
@@ -87,7 +106,10 @@ export function buildLineChartOption(model, series, theme, plotWidth = 0) {
           lineStyle: { opacity: 0 },
           areaStyle: { color, opacity: 0.15 },
           tooltip: { show: false },
-          data: rows.map((row) => [timestampOf(row), Number(row.max) - Number(row.min)]),
+          data: withGapBreaks(
+            rows.map((row) => [timestampOf(row), Number(row.max) - Number(row.min)]),
+            s,
+          ),
         },
       )
     }
@@ -112,7 +134,7 @@ export function buildLineChartOption(model, series, theme, plotWidth = 0) {
         data: percentileItem(model, points, color, i),
       },
       markArea: { silent: true, z: MARKER_Z, data: [] },
-      data: points,
+      data: withGapBreaks(points, s),
     })
   })
 
@@ -187,7 +209,10 @@ export function buildLineChartOption(model, series, theme, plotWidth = 0) {
       formatter: (params) => {
         const rows = (Array.isArray(params) ? params : [params]).filter(
           (p) =>
-            p.seriesName && !p.seriesName.endsWith('(min)') && !p.seriesName.endsWith('(band)'),
+            p.seriesName &&
+            !p.seriesName.endsWith('(min)') &&
+            !p.seriesName.endsWith('(band)') &&
+            p.value?.[1] != null,
         )
         if (!rows.length) return ''
         const date = formatDateTime(rows[0].value[0])
@@ -234,6 +259,7 @@ export function buildLineChartOption(model, series, theme, plotWidth = 0) {
     },
     xAxis: {
       type: 'time',
+      ...(timeWindow ? { min: timeWindow.from, max: timeWindow.to } : {}),
       splitNumber: timeAxisSplitNumber(plotWidth),
       ...axis,
       splitLine: { show: false },

@@ -774,10 +774,11 @@ const DCI_DISCRETE_MAX_DISTINCT = 5
 const DCI_DISCRETE_MAX_VALUE = 16
 
 /**
- * Continuous data is drawn as a smooth line, discrete/boolean as a step line.
+ * Continuous data is drawn as a smooth line, discrete as a step line. A 0/1 series is discrete,
+ * not yes/no: history carries no data type, and a counter that stays at 0 looks the same.
  *
  * @param {Array<{value?: string|number, avg?: number}>} [values] - history rows
- * @returns {'continuous'|'discrete'|'boolean'}
+ * @returns {'continuous'|'discrete'}
  *   'discrete' - few distinct integer values, all in [0, DCI_DISCRETE_MAX_VALUE]; sparse gauge
  *   data with few distinct samples stays continuous
  */
@@ -790,8 +791,6 @@ export function getDciSeriesKind(values) {
   if (!nums.every(Number.isInteger)) return 'continuous'
 
   const distinct = new Set(nums)
-  if ([...distinct].every((n) => n === 0 || n === 1)) return 'boolean'
-
   const withinStateRange = nums.every((n) => n >= 0 && n <= DCI_DISCRETE_MAX_VALUE)
   if (withinStateRange && distinct.size <= DCI_DISCRETE_MAX_DISTINCT) return 'discrete'
   return 'continuous'

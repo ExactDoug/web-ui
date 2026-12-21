@@ -19,6 +19,40 @@ export const TEST_PREFIX = 'e2e-'
 /** `VITE_USE_MOCKS=true yarn test:e2e` runs on the fixtures in `mocks/`, otherwise on a server. */
 export const useMocks = env.VITE_USE_MOCKS === 'true'
 
+const USE_AI_ASSISTANT = 1n << 53n
+
+/**
+ * Gives the fixture account "use AI assistant": adds the right to what `/v1/status` says, which
+ * replaces the browser's copy on load.
+ *
+ * @param {import('@playwright/test').Page | import('@playwright/test').BrowserContext} page
+ */
+export async function grantAiRight(page) {
+  await page.addInitScript((bit) => {
+    const user = JSON.parse(window.localStorage.getItem('user'))
+    const rights = BigInt(user.systemAccessRights ?? 0) | BigInt(bit)
+    window.localStorage.setItem(
+      'user',
+      JSON.stringify({ ...user, systemAccessRights: `${rights}` }),
+    )
+  }, String(USE_AI_ASSISTANT))
+  await page.route('**/api/v1/status', async (route) => {
+    let response
+    try {
+      response = await route.fetch()
+    } catch {
+      // The test ended with a status poll in flight.
+      return
+    }
+    // Text, not JSON: the rights exceed what a JSON number keeps exactly.
+    const body = (await response.text()).replace(
+      /("systemAccessRights"\s*:\s*)"?(\d+)"?/,
+      (_, key, value) => `${key}${BigInt(value) | USE_AI_ASSISTANT}`,
+    )
+    await route.fulfill({ response, body })
+  })
+}
+
 /** The objects found at sign-in. */
 export function readTargets() {
   return JSON.parse(fs.readFileSync(TARGETS_FILE, 'utf-8'))
@@ -40,7 +74,7 @@ export function credentials() {
  * Collects what a page reports while a test runs: uncaught exceptions, console errors and failed
  * API calls.
  *
- * @param {import('@playwright/test').Page} page
+ * @param {import('@playwright/test').Page | import('@playwright/test').BrowserContext} page
  * @returns {{ errors: string[], failedRequests: string[] }}
  */
 export function watchProblems(page) {

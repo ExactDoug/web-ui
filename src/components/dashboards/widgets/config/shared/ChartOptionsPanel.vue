@@ -12,6 +12,8 @@ defineProps({
   valueLegend: { type: Boolean, default: false },
   /** Legacy offers it on bar-family charts only; a pie legend always carries the share. */
   percentOption: { type: Boolean, default: false },
+  /** Only the line chart applies "Set Y base to min value" in legacy. */
+  yBaseOption: { type: Boolean, default: false },
 })
 
 const LEGEND_POSITION_OPTIONS = [
@@ -70,6 +72,13 @@ const LEGEND_POSITION_OPTIONS = [
       <Checkbox input-id="wpd-autoscale" v-model="form.autoScale" :binary="true" />
     </span>
     Automatic Y axis scale
+  </label>
+
+  <label v-if="yBaseOption && form.autoScale !== false" class="wpd-check-row" for="wpd-ybase">
+    <span @click.stop>
+      <Checkbox input-id="wpd-ybase" v-model="form.modifyYBase" :binary="true" />
+    </span>
+    Set Y base to min value
   </label>
 
   <template v-if="form.autoScale === false">
