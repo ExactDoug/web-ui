@@ -69,6 +69,26 @@ export const OBJECT_VIEW_GROUPS = {
         leading: true,
       },
       {
+        id: 'observationPoints',
+        label: 'Observation Points',
+        icon: 'pi pi-eye',
+        objectClasses: ['TrafficObserver'],
+        leading: true,
+      },
+      {
+        id: 'pointTraffic',
+        label: 'Traffic',
+        icon: 'pi pi-sort-alt',
+        objectClasses: ['ObservationPoint'],
+        leading: true,
+      },
+      {
+        id: 'conversations',
+        label: 'Conversations',
+        icon: 'app-icon-graph-star',
+        objectClasses: ['ObservationPoint'],
+      },
+      {
         id: 'power',
         label: 'Power',
         icon: 'pi pi-bolt',
@@ -137,6 +157,13 @@ export const OBJECT_VIEW_GROUPS = {
         objectFilter: (obj) =>
           obj?.class !== 'Node' ||
           !!(obj?.capabilities?.isWifiAp || obj?.capabilities?.isWifiController),
+      },
+      {
+        id: 'nodeTraffic',
+        label: 'Traffic',
+        icon: 'pi pi-sort-alt',
+        objectClasses: ['Node'],
+        objectFilter: (obj) => obj?.observationPoints?.length > 0,
       },
       {
         id: 'ports',
@@ -319,7 +346,7 @@ export const ALL_OBJECT_VIEWS = Object.values(OBJECT_VIEW_GROUPS).flatMap((g) =>
  * visible-views preference, or the stored per-class active view.
  */
 const AD_HOC_VIEW_PREFIXES = ['tool:', 'dashboard:', 'map:', 'ssh:']
-const AD_HOC_VIEW_IDS = ['chart', 'agentLog']
+const AD_HOC_VIEW_IDS = ['chart', 'agentLog', 'conversationMap']
 
 /**
  * @param {string} viewId
