@@ -34,6 +34,48 @@ describe('VLANs on a map', () => {
     expect(adapt([]).links[0]).toMatchObject({ vlans1: null, vlans2: null, stpBlocked: false })
   })
 
+  describe('with the ports among the status objects of the link', () => {
+    const link = (extra) => ({ element1: 1, element2: 2, interface1: 0, interface2: 0, ...extra })
+    const statusObjects = (...ids) => ({ config: JSON.stringify({ objectStatusList: ids }) })
+    const ports = [
+      port(101, { parents: [11], vlans: [20, 10] }),
+      port(103, { parents: [11], vlans: [30, 10], stpPortState: 2 }),
+      port(102, { parents: [12], vlans: [40] }),
+      { ...node(14, []), parents: [11] },
+    ]
+
+    it('takes each port at the end its device is on', () => {
+      const links = [link(statusObjects(102, 101)), link({ ...statusObjects(101), element1: 3 })]
+      const adapted = adapt(ports, { links }).links
+      expect(adapted[0]).toMatchObject({
+        vlans1: [10, 20],
+        vlans2: [40],
+        portNames1: 'p101',
+        portNames2: 'p102',
+        stpBlocked: false,
+      })
+      expect(adapted[1]).toMatchObject({ vlans1: null, vlans2: null })
+    })
+
+    it('adds the VLANs of several ports at one end', () => {
+      const { links } = adapt(ports, { links: [link(statusObjects(101, 103, 14, 999))] })
+      expect(links[0]).toMatchObject({
+        vlans1: [10, 20, 30],
+        vlans2: null,
+        portNames1: 'p101, p103',
+        stpBlocked: true,
+      })
+    })
+
+    it('keeps to the interface of the link where it has one, and adds no label', () => {
+      const { links } = adapt(ports, {
+        links: [link({ ...statusObjects(103, 102), interface1: 101 }), link(statusObjects(101))],
+      })
+      expect(links[0]).toMatchObject({ vlans1: [10, 20], vlans2: [40], stpBlocked: false })
+      expect(links[1]).toMatchObject({ connectorLabel1: '', connectorLabel2: '' })
+    })
+  })
+
   it('names a VLAN as most switches do', () => {
     const { vlanNames } = adapt([
       node(11, [{ id: 10, name: 'Office', ports: [] }]),

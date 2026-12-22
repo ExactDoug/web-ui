@@ -414,7 +414,15 @@ export function linkVlanDetails(mapData, linkId) {
   if (!link || (!link.vlans1 && !link.vlans2)) return null
   const nameOf = (id) => mapData.elements.find((el) => el.id === id)?.objectName ?? ''
   return [
-    { name: nameOf(link.from), port: link.connectorLabel1, vlans: formatVlanList(link.vlans1) },
-    { name: nameOf(link.to), port: link.connectorLabel2, vlans: formatVlanList(link.vlans2) },
+    {
+      name: nameOf(link.from),
+      port: link.connectorLabel1 || link.portNames1,
+      vlans: formatVlanList(link.vlans1),
+    },
+    {
+      name: nameOf(link.to),
+      port: link.connectorLabel2 || link.portNames2,
+      vlans: formatVlanList(link.vlans2),
+    },
   ]
 }

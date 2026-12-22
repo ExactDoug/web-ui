@@ -337,16 +337,43 @@ function resolveLinkStatusSources(interfaceIds, objectIds, objectsById) {
 const STP_PORT_BLOCKING = 2
 
 /**
+ * The ports at one end of a link: its interface, else those of the end's device among the link's
+ * status objects. A map built by a script may name its ports only there, since an interface with no
+ * connector name is drawn as one more label.
+ * @param {number} interfaceId
+ * @param {number | undefined} deviceId - object of the element at that end
+ * @param {number[]} statusObjectIds
+ * @param {Map<number, object>} [objectsById]
+ * @returns {object[]}
+ */
+function linkEndPorts(interfaceId, deviceId, statusObjectIds, objectsById) {
+  if (interfaceId > 0) return [objectsById?.get(interfaceId)].filter(Boolean)
+  if (!deviceId) return []
+  return statusObjectIds
+    .map((id) => objectsById?.get(id))
+    .filter((obj) => obj?.class === 'Interface' && obj.parents?.includes(deviceId))
+}
+
+/**
  * VLANs on the port at each end. Null, not empty, where the server lists none: it says so for a
  * port without VLANs and for a device whose VLANs it cannot read alike.
  */
-function resolveLinkVlans(raw, objectsById) {
-  const ports = [raw.interface1, raw.interface2].map((id) => objectsById?.get(id))
-  const [vlans1, vlans2] = ports.map((port) => (port?.vlans?.length ? port.vlans : null))
+function resolveLinkVlans(raw, statusObjectIds, deviceIds, objectsById) {
+  const ends = [
+    linkEndPorts(raw.interface1, deviceIds?.get(raw.element1), statusObjectIds, objectsById),
+    linkEndPorts(raw.interface2, deviceIds?.get(raw.element2), statusObjectIds, objectsById),
+  ]
+  const [vlans1, vlans2] = ends.map((ports) => {
+    const vlans = new Set(ports.flatMap((port) => port.vlans ?? []))
+    return vlans.size ? [...vlans].sort((a, b) => a - b) : null
+  })
+  const [portNames1, portNames2] = ends.map((ports) => ports.map((port) => port.name).join(', '))
   return {
     vlans1,
     vlans2,
-    stpBlocked: ports.some((port) => port?.stpPortState === STP_PORT_BLOCKING),
+    portNames1,
+    portNames2,
+    stpBlocked: ends.flat().some((port) => port.stpPortState === STP_PORT_BLOCKING),
   }
 }
 
@@ -425,9 +452,10 @@ function bendPointsToFlat(points) {
  * @param {number} idx - stable synthetic id (the WebAPI does not expose link ids)
  * @param {Map<number, string>} elementIdMap - raw numeric element id -> internal string id
  * @param {Map<number, object>} [objectsById]
+ * @param {Map<number, number>} [deviceIds] - raw numeric element id -> its object id
  * @returns {object}
  */
-function adaptApiLink(raw, idx, elementIdMap, objectsById) {
+function adaptApiLink(raw, idx, elementIdMap, objectsById, deviceIds) {
   const from = elementIdMap.get(raw.element1) ?? null
   const to = elementIdMap.get(raw.element2) ?? null
   const cfg = parseJsonSafe(raw.config)
@@ -454,7 +482,7 @@ function adaptApiLink(raw, idx, elementIdMap, objectsById) {
     connectorLabel2: raw.connectorName2 || interfaceName(raw.interface2),
     interface1: raw.interface1 ?? 0,
     interface2: raw.interface2 ?? 0,
-    ...resolveLinkVlans(raw, objectsById),
+    ...resolveLinkVlans(raw, objectStatusList, deviceIds, objectsById),
     colorSource: raw.colorSource ?? MAP_LINK_COLOR_SOURCES.DEFAULT,
     colorProvider: raw.colorProvider ?? '',
     ...deriveLinkColorFields(raw),
@@ -510,8 +538,8 @@ export function adaptApiNetworkMap(apiMap, objectsById) {
   }
 
   const elementIdMap = new Map(rawElements.map((e) => [e.id, `e-${e.id}`]))
-
-  const links = rawLinks.map((l, i) => adaptApiLink(l, i, elementIdMap, objectsById))
+  const deviceIds = new Map(rawElements.map((e) => [e.id, e.objectId]))
+  const links = rawLinks.map((l, i) => adaptApiLink(l, i, elementIdMap, objectsById, deviceIds))
 
   const bgColor = safeBgrIntToHex(apiMap.backgroundColor)
   // null lets getCanvasBackground() fall back to the theme's surface colour.
