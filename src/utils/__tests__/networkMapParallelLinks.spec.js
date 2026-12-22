@@ -93,6 +93,20 @@ describe('buildDrawnLinks', () => {
     expect(offsets(drawn)).toEqual({ 'l-0': -12, 'l-1': 0, 'l-2': 12 })
   })
 
+  it('leaves room between lines wider than the spacing, still centred on the pair', () => {
+    const widths = { 'l-0': 30, 'l-1': 3, 'l-2': 10 }
+    const drawn = buildDrawnLinks(
+      [link('l-0', 'a', 'b'), link('l-1', 'a', 'b'), link('l-2', 'a', 'b')],
+      0,
+      undefined,
+      (d) => widths[d.id],
+    )
+    const at = offsets(drawn)
+    expect(at['l-1'] - at['l-0']).toBeCloseTo((30 + 3) / 2 + 6)
+    expect(at['l-2'] - at['l-1']).toBeCloseTo((3 + 10) / 2 + 6)
+    expect(at['l-0'] + at['l-2']).toBeCloseTo(0)
+  })
+
   it('merges NORMAL links only and fans the others out beside the group', () => {
     const links = [
       link('l-0', 'a', 'b', { type: LINK_TYPES.VPN }),

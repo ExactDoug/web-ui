@@ -12,6 +12,9 @@ export const DEFAULT_LINK_MERGE_THRESHOLD = 2
 
 export const LINK_FAN_SPACING = 12
 
+/** Between two lines too wide for that spacing. */
+const LINK_FAN_GAP = 6
+
 const GROUP_EXTRA_WIDTH = 2
 
 const round2 = (v) => Math.round(v * 100) / 100
@@ -54,10 +57,11 @@ const isNormal = (link) => (link.type ?? LINK_TYPES.NORMAL) === LINK_TYPES.NORMA
  * @param {object[]} links - drawable internal links (both endpoints present)
  * @param {number} threshold - from activeMergeThreshold(); 0 never merges
  * @param {(link: object) => boolean} [hasBends]
+ * @param {(drawn: object) => number} [widthOf] - of lines that can be wider than the spacing
  * @returns {{ id: string, kind: 'link' | 'group', link: object | null,
  *   members: object[] | null, from: string, to: string, fanOffset: number }[]}
  */
-export function buildDrawnLinks(links, threshold, hasBends = () => false) {
+export function buildDrawnLinks(links, threshold, hasBends = () => false, widthOf = () => 0) {
   const normalByPair = new Map()
   if (threshold > 0) {
     for (const link of links) {
@@ -111,8 +115,14 @@ export function buildDrawnLinks(links, threshold, hasBends = () => false) {
   for (const list of fans.values()) {
     if (list.length < 2) continue
     const { from } = list[0]
+    const widths = list.map(widthOf)
+    let span = 0
+    const positions = widths.map((width, i) => {
+      if (i) span += Math.max(LINK_FAN_SPACING, (widths[i - 1] + width) / 2 + LINK_FAN_GAP)
+      return span
+    })
     list.forEach((line, i) => {
-      const offset = (i - (list.length - 1) / 2) * LINK_FAN_SPACING
+      const offset = positions[i] - span / 2
       // `|| 0` folds the middle line of an odd fan back from -0.
       line.fanOffset = (line.from === from ? offset : -offset) || 0
     })

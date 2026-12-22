@@ -32,6 +32,7 @@ import NetworkMapDciContainerPropertiesDialog from '@/components/network-maps/Ne
 import NetworkMapDciImagePropertiesDialog from '@/components/network-maps/NetworkMapDciImagePropertiesDialog.vue'
 import NetworkMapNewLayerDialog from '@/components/network-maps/NetworkMapNewLayerDialog.vue'
 import NetworkMapLayersPanel from '@/components/network-maps/NetworkMapLayersPanel.vue'
+import NetworkMapVlanPanel from '@/components/network-maps/NetworkMapVlanPanel.vue'
 import NetworkMapPropertiesView from '@/components/network-maps/NetworkMapPropertiesView.vue'
 import NetworkMapGroupDetailView from '@/components/network-maps/NetworkMapGroupDetailView.vue'
 import NetworkMapsRootDetailView from '@/components/network-maps/NetworkMapsRootDetailView.vue'
@@ -54,6 +55,7 @@ import {
   useMapDciValues,
 } from '@/queries/useNetworkMapQueries'
 import { useNetworkMapEditor } from '@/composables/useNetworkMapEditor'
+import { useMapVlanOverlay } from '@/composables/useMapVlanOverlay'
 import { useImagesByGuid } from '@/queries/useImageLibraryQueries'
 import { useNetworkMapStore } from '@/stores/networkMapStore'
 import { useViewStore } from '@/stores/viewStore'
@@ -500,6 +502,7 @@ const emphasizedIds = computed(() => {
 watch(selectedMapId, () => {
   focusedLayer.value = null
   hoveredLayer.value = null
+  focusedVlan.value = null
 })
 
 watch([mapLayerNames, hiddenLayerSet], ([names, hidden]) => {
@@ -630,6 +633,24 @@ function setOverflowTables(on) {
 
 function setTableOffsets(offsets) {
   networkMapStore.setOverflowTableOffsets(selectedMapId.value, tableCanvas.value, offsets)
+}
+
+// From the whole map, so hiding a layer does not recolor the VLANs that stay.
+const {
+  available: vlansAvailable,
+  shown: vlansShown,
+  overlay: vlanOverlay,
+  focusedVlan,
+  hoveredLinkId: hoveredVlanLinkId,
+  linkDetails: vlanLinkDetails,
+  selectLinks: selectVlanLinks,
+} = useMapVlanOverlay(
+  () => (isGeoCanvas.value ? null : activeMapData.value),
+  () => networkMapStore.vlanOverlayChoice(selectedMapId.value),
+)
+
+function setVlansShown(on) {
+  networkMapStore.setVlanOverlay(selectedMapId.value, on)
 }
 
 /** Fit to pins, or stored centre/zoom. */
@@ -1348,6 +1369,7 @@ const isEdgeEditable = computed(
 
 function handleEdgeSelect(edges) {
   selectedEdgeList.value = edges
+  selectVlanLinks(edges)
   edgeLabelInput.value = edges.length === 1 ? (edges[0].label ?? '') : ''
 }
 
@@ -2179,6 +2201,9 @@ function handleEdgeContextMenu(event, edgeData) {
               @update:merge-parallel-links="mergeLinksOverride = $event"
               :overflow-tables="overflowTablesOn"
               @update:overflow-tables="setOverflowTables"
+              :vlans-available="vlansAvailable"
+              :show-vlans="vlansShown"
+              @update:show-vlans="setVlansShown"
               v-model:show-grid="mapViewState.showGrid"
               v-model:snap-to-grid="mapViewState.snapToGrid"
               :has-selection="hasAlignSelection"
@@ -2500,6 +2525,19 @@ function handleEdgeContextMenu(event, edgeData) {
           </Transition>
         </div>
 
+        <Transition name="overlay-panel">
+          <div v-if="vlanOverlay && !mapViewState.hideLinks" class="map-legend-slot">
+            <NetworkMapVlanPanel
+              v-model:focused-vlan="focusedVlan"
+              v-model:quiet-ports="mapViewState.quietVlanPorts"
+              :object-id="layoutEditMode ? null : Number(selectedMapId)"
+              :overlay="vlanOverlay"
+              :link-details="vlanLinkDetails"
+              @close="setVlansShown(false)"
+            />
+          </div>
+        </Transition>
+
         <!-- Heatmap legend -->
         <Transition name="overlay-panel">
           <div v-if="heatmapEnabled" class="heatmap-legend">
@@ -2548,6 +2586,10 @@ function handleEdgeContextMenu(event, edgeData) {
           :table-offsets="tableOffsets"
           :dci-values="mapDciValues"
           :heatmap-enabled="heatmapEnabled"
+          :vlan-overlay="vlanOverlay"
+          :quiet-vlan-ports="mapViewState.quietVlanPorts"
+          :focused-vlan="focusedVlan"
+          @edge-hover="hoveredVlanLinkId = $event"
           @update:table-offsets="setTableOffsets"
           :search-term="searchTerm"
           :edit-mode="layoutEditMode"
@@ -3112,6 +3154,13 @@ function handleEdgeContextMenu(event, edgeData) {
 .map-loading {
   gap: 1rem;
   font-size: 0.875rem;
+}
+
+.map-legend-slot {
+  position: absolute;
+  bottom: 1.25rem;
+  left: 1.25rem;
+  z-index: 10;
 }
 
 .heatmap-legend {

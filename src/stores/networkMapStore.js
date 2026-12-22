@@ -12,6 +12,10 @@ const DEFAULT_VIEW_STATE = {
   // Map Properties drawer width (px).
   propertiesWidth: 480,
   layersPanelOpen: false,
+  /** Ports with the usual pair of VLANs are drawn thin in the VLAN overlay. */
+  quietVlanPorts: true,
+  /** Per map id, whether the VLAN overlay is on; a map the user never switched has no entry. */
+  vlanOverlay: {},
   /**
    * Per map id: `off: true` while overflow tables are switched off, and dragged table offsets
    * per canvas, `graph` (graph units) and `geo` (container pixels), each `{ [elementId]: { x, y } }`.
@@ -168,6 +172,16 @@ export const useNetworkMapStore = defineStore('networkMap', () => {
     })
   }
 
+  /** @returns {boolean | null} null = as the map is set */
+  function vlanOverlayChoice(mapId) {
+    return viewState.value.vlanOverlay?.[mapId] ?? null
+  }
+
+  function setVlanOverlay(mapId, on) {
+    if (mapId == null) return
+    viewState.value.vlanOverlay = { ...viewState.value.vlanOverlay, [mapId]: !!on }
+  }
+
   return {
     selectedMapId,
     selectedElementId,
@@ -183,5 +197,7 @@ export const useNetworkMapStore = defineStore('networkMap', () => {
     setOverflowTableOffsets,
     hiddenLayers,
     setHiddenLayers,
+    vlanOverlayChoice,
+    setVlanOverlay,
   }
 })

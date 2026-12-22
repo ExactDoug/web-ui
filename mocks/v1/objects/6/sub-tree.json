@@ -58,6 +58,30 @@
         "status": 0,
         "isInMaintenanceMode": false,
         "isMaintenanceApplicable": false
+      },
+      {
+        "id": 605,
+        "guid": "vlan-map-605",
+        "class": "NetworkMap",
+        "name": "Campus VLANs",
+        "alias": "",
+        "category": 0,
+        "timestamp": "2026-11-17T09:00:00Z",
+        "status": 0,
+        "isInMaintenanceMode": false,
+        "isMaintenanceApplicable": false
+      },
+      {
+        "id": 606,
+        "guid": "vlan-map-606",
+        "class": "NetworkMap",
+        "name": "Campus VLANs, compact trunks",
+        "alias": "",
+        "category": 0,
+        "timestamp": "2026-11-17T09:00:00Z",
+        "status": 0,
+        "isInMaintenanceMode": false,
+        "isMaintenanceApplicable": false
       }
     ]
   }
