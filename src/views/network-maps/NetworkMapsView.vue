@@ -3184,7 +3184,8 @@ function handleEdgeContextMenu(event, edgeData) {
     left: 1.25rem;
   }
 
-  .heatmap-legend {
+  .heatmap-legend,
+  .map-legend-slot {
     left: 5rem;
   }
 }
@@ -3196,7 +3197,7 @@ function handleEdgeContextMenu(event, edgeData) {
     left: 1.25rem;
   }
 
-  .is-editing .heatmap-legend {
+  .is-editing :is(.heatmap-legend, .map-legend-slot) {
     left: 5rem;
   }
 }
