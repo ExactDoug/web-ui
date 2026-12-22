@@ -101,6 +101,8 @@ const props = defineProps({
   vlanOverlay: { type: Object, default: null },
   /** Ports with only the data and voice VLAN are drawn thin. */
   quietVlanPorts: { type: Boolean, default: true },
+  /** Mark the VLANs that are configured at one end of a link only. */
+  vlanEndMarks: { type: Boolean, default: true },
   /** Only this VLAN keeps its color; the rest of the map fades. */
   focusedVlan: { type: Number, default: null },
   /**
@@ -375,9 +377,9 @@ let drawnLinksById = new Map()
 // By edge id, for the lines the VLAN overlay paints. Not reactive.
 let vlanStylesById = new Map()
 
-// The overlay and port switch the edges were last built with.
-let builtVlanOverlay = null
-let builtQuietVlanPorts = true
+const vlanInputs = () => [props.vlanOverlay, props.quietVlanPorts, props.vlanEndMarks]
+// What the edges were last built with.
+let builtVlanInputs = []
 
 const vlanFigures = shallowRef([])
 
@@ -391,7 +393,7 @@ function rebuildVlanFigures() {
   const figures = []
   for (const ele of cy.edges()) {
     const style = vlanStylesById.get(ele.id())
-    if (!style || ele.isLoop()) continue
+    if (!style || isFlashing(ele)) continue
     figures.push(
       vlanLineFigure({
         id: ele.id(),
@@ -1659,9 +1661,12 @@ function edgeEndpoint(ele, end) {
 /** Lines outside the VLAN overlay, and the labels of those in it. */
 const VLAN_NEUTRAL_COLOR = '#94a3b8'
 
+function isFlashing(ele) {
+  return flashingNodes.value.has(ele.source().id()) || flashingNodes.value.has(ele.target().id())
+}
+
 function edgeLineColor(ele) {
-  if (flashingNodes.value.has(ele.source().id()) || flashingNodes.value.has(ele.target().id()))
-    return '#ef4444'
+  if (isFlashing(ele)) return '#ef4444'
   if (props.heatmapEnabled && ele.data('rawValue') !== undefined)
     return getHeatmapColor(ele.data('rawValue'), ele.data('maxValue'))
   if (props.vlanOverlay) return VLAN_NEUTRAL_COLOR
@@ -1742,10 +1747,11 @@ function buildCyStyle() {
       selector: 'edge:selected',
       style: { 'line-color': '#60a5fa' },
     },
-    // NetworkMapVlanLinks paints these; what is left of them here is a selection halo.
+    // NetworkMapVlanLinks paints these; what is left of them here is a selection halo and the
+    // flash of a node.
     {
       selector: 'edge.vlan',
-      style: { 'line-opacity': 0 },
+      style: { 'line-opacity': (ele) => (isFlashing(ele) ? 1 : 0) },
     },
     {
       selector: 'edge.vlan:selected',
@@ -1794,7 +1800,10 @@ function buildCyElements(mapData) {
   const links = mapData.links.filter((link) => link.from && link.to)
   const vlanStyle = (drawn) =>
     props.vlanOverlay
-      ? vlanLineStyle(drawnLineVlans(drawn), props.vlanOverlay, props.quietVlanPorts)
+      ? vlanLineStyle(drawnLineVlans(drawn), props.vlanOverlay, {
+          quietPorts: props.quietVlanPorts,
+          endMarks: props.vlanEndMarks,
+        })
       : null
   const drawnLinks = buildDrawnLinks(
     links,
@@ -1805,11 +1814,11 @@ function buildCyElements(mapData) {
   drawnLinksById = new Map(drawnLinks.map((drawn) => [drawn.id, drawn]))
   vlanStylesById = new Map()
   for (const drawn of drawnLinks) {
-    const style = vlanStyle(drawn)
+    // Only the graph can draw a link from a node to itself.
+    const style = drawn.from === drawn.to ? null : vlanStyle(drawn)
     if (style) vlanStylesById.set(drawn.id, style)
   }
-  builtVlanOverlay = props.vlanOverlay
-  builtQuietVlanPorts = props.quietVlanPorts
+  builtVlanInputs = vlanInputs()
   for (const drawn of drawnLinks) {
     els.push(drawn.kind === 'group' ? groupEdge(drawn, mapData) : linkEdge(drawn, mapData))
   }
@@ -2104,15 +2113,10 @@ watch(
 
 // It decides the lines' widths, and so how far parallel ones are apart. A refresh of the map
 // brings a new overlay too, already built in by then.
-watch(
-  () => [props.vlanOverlay, props.quietVlanPorts],
-  () => {
-    if (!cy) return
-    if (props.vlanOverlay === builtVlanOverlay && props.quietVlanPorts === builtQuietVlanPorts)
-      return
-    rebuildElements()
-  },
-)
+watch(vlanInputs, (inputs) => {
+  if (!cy || inputs.every((input, i) => input === builtVlanInputs[i])) return
+  rebuildElements()
+})
 
 watch(
   () => props.focusedVlan,
@@ -2151,7 +2155,10 @@ watch(
   () => props.draggable,
   (val) => cy?.$('node.object')[val ? 'grabify' : 'ungrabify'](),
 )
-watch(flashingNodes, () => cy?.style().update())
+watch(flashingNodes, () => {
+  cy?.style().update()
+  rebuildVlanFigures()
+})
 watch(isDark, () => {
   if (!cy) return
   cy.style().update()

@@ -82,7 +82,7 @@ describe('useMapPortVlans', () => {
   })
 
   it('saves on the map itself, not for what is below it', async () => {
-    await useMapPortVlans(MAP).save({ targetId: MAP, data: 10, voice: null })
+    await useMapPortVlans(MAP).save({ targetId: MAP, data: [10], voice: null })
     expect(update.mock.calls.map(([call]) => call)).toEqual([
       { id: MAP, name: 'map.vlanData', payload: { value: '10', inheritable: false } },
       { id: MAP, name: 'map.vlanVoice', payload: { value: 'none', inheritable: false } },
@@ -91,9 +91,17 @@ describe('useMapPortVlans', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['network-maps', 'detail'] })
   })
 
+  it('writes several data VLANs as a list, and none as "none"', async () => {
+    const { save } = useMapPortVlans(MAP)
+    await save({ targetId: MAP, data: [10, 171], voice: 20 })
+    await save({ targetId: MAP, data: [], voice: 20 })
+    const data = update.mock.calls.filter(([call]) => call.name === 'map.vlanData')
+    expect(data.map(([call]) => call.payload.value)).toEqual(['10, 171', 'none'])
+  })
+
   it('keeps an attribute inheritable that was so', async () => {
     setObjects({ attributes: [attribute('map.vlanData', '1', 0, { inheritable: true })] })
-    await useMapPortVlans(MAP).save({ targetId: MAP, data: 10, voice: 30 })
+    await useMapPortVlans(MAP).save({ targetId: MAP, data: [10], voice: 30 })
     expect(update.mock.calls.map(([call]) => call.payload.inheritable)).toEqual([true, false])
   })
 
@@ -104,7 +112,7 @@ describe('useMapPortVlans', () => {
         attribute('map.vlanVoice', '2', FOLDER),
       ],
     })
-    await useMapPortVlans(MAP).save({ targetId: FOLDER, data: 10, voice: 30 })
+    await useMapPortVlans(MAP).save({ targetId: FOLDER, data: [10], voice: 30 })
     expect(update.mock.calls.map(([call]) => [call.id, call.payload.inheritable])).toEqual([
       [FOLDER, true],
       [FOLDER, true],
@@ -129,9 +137,9 @@ describe('useMapPortVlans', () => {
 
   it('reads the map again even when a save fails halfway, and passes the error on', async () => {
     update.mockResolvedValueOnce().mockRejectedValueOnce(new Error('denied'))
-    await expect(useMapPortVlans(MAP).save({ targetId: MAP, data: 10, voice: 30 })).rejects.toThrow(
-      'denied',
-    )
+    await expect(
+      useMapPortVlans(MAP).save({ targetId: MAP, data: [10], voice: 30 }),
+    ).rejects.toThrow('denied')
     expect(invalidateQueries).toHaveBeenCalled()
   })
 })

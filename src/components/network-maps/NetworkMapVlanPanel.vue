@@ -15,18 +15,21 @@ const props = defineProps({
   focusedVlan: { type: Number, default: null },
   /** Draw ports with only the data and voice VLAN thin. */
   quietPorts: { type: Boolean, default: true },
+  /** Mark the VLANs that are configured at one end of a link only. */
+  endMarks: { type: Boolean, default: true },
   /** @type {import('vue').PropType<{ name: string, port: string, vlans: string }[] | null>} */
   linkDetails: { type: Array, default: null },
 })
 
-const emit = defineEmits(['update:focusedVlan', 'update:quietPorts', 'close'])
+const emit = defineEmits(['update:focusedVlan', 'update:quietPorts', 'update:endMarks', 'close'])
 
 const quietId = useId()
+const marksId = useId()
 
 const portVlans = computed(() => props.overlay.portVlans)
 const roles = computed(() =>
   [
-    { label: 'Data', id: portVlans.value.data },
+    ...portVlans.value.data.map((id) => ({ label: 'Data', id })),
     { label: 'Voice', id: portVlans.value.voice },
   ].filter((role) => role.id !== null),
 )
@@ -99,6 +102,19 @@ function toggleFocus(id) {
       </li>
     </ul>
 
+    <div v-if="overlay.oneEnded" class="vlan-panel__option vlan-panel__marks">
+      <Checkbox
+        :model-value="endMarks"
+        :input-id="marksId"
+        binary
+        size="small"
+        @update:model-value="emit('update:endMarks', $event)"
+      />
+      <label :for="marksId" title="VLANs that are configured at one end of a link only"
+        >Mark one-end VLANs</label
+      >
+    </div>
+
     <div v-if="roles.length || targets.length" class="vlan-panel__ports">
       <div class="vlan-panel__ports-title">
         <span>Ordinary ports</span>
@@ -107,7 +123,7 @@ function toggleFocus(id) {
         }}</span>
       </div>
       <div class="vlan-panel__roles">
-        <span v-for="role in roles" :key="role.label" class="vlan-panel__role">
+        <span v-for="role in roles" :key="`${role.label}-${role.id}`" class="vlan-panel__role">
           <span class="vlan-row__swatch" :style="{ background: overlay.colors.get(role.id) }" />
           {{ role.label }} {{ role.id }}
         </span>
@@ -293,6 +309,11 @@ function toggleFocus(id) {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+}
+
+.vlan-panel__marks {
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid var(--p-surface-border);
 }
 
 .vlan-panel__hint,

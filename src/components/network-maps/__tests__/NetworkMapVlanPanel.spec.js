@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import PrimeVue from 'primevue/config'
+import MultiSelect from 'primevue/multiselect'
 import NetworkMapPortVlansDialog from '@/components/network-maps/NetworkMapPortVlansDialog.vue'
 import NetworkMapVlanPanel from '@/components/network-maps/NetworkMapVlanPanel.vue'
 
@@ -18,8 +19,9 @@ vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 vi.mock('@/composables/useMapPortVlans', () => ({ useMapPortVlans: () => port }))
 
 const overlay = {
+  oneEnded: true,
   portVlans: {
-    data: 10,
+    data: [10],
     voice: 30,
     confirmed: false,
     detected: { data: 10, voice: 30, voiceBy: 'name', ports: 5, ofPorts: 9 },
@@ -27,6 +29,7 @@ const overlay = {
   vlans: [
     { id: 10, name: 'Staff', color: '#2266dd', links: 4 },
     { id: 30, name: '', color: '#ee8833', links: 1 },
+    { id: 171, name: 'Lab', color: '#22aa66', links: 3 },
   ],
   colors: new Map([
     [10, '#2266dd'],
@@ -64,7 +67,7 @@ describe('NetworkMapVlanPanel', () => {
     const rows = render()
       .findAll('.vlan-row')
       .map((row) => row.text().replace(/\s+/g, ' '))
-    expect(rows).toEqual(['10Staff4', '301'])
+    expect(rows).toEqual(['10Staff4', '301', '171Lab3'])
   })
 
   it('focuses a VLAN, and lets go of it on a second click or "Show all"', async () => {
@@ -92,6 +95,15 @@ describe('NetworkMapVlanPanel', () => {
     expect(w.findAll('dd').map((d) => d.text())).toEqual(['10, 30', 'No VLAN data'])
   })
 
+  it('switches the marks of one-end VLANs, where the map has any', async () => {
+    const w = render()
+    expect(w.get('.vlan-panel__marks').text()).toBe('Mark one-end VLANs')
+    await w.get('.vlan-panel__marks input').setValue(false)
+    expect(w.emitted('update:endMarks')).toEqual([[false]])
+    const none = render({ overlay: { ...overlay, oneEnded: false } })
+    expect(none.find('.vlan-panel__marks').exists()).toBe(false)
+  })
+
   it('closes', async () => {
     const w = render()
     await w.get('[aria-label="Hide VLANs"]').trigger('click')
@@ -117,7 +129,7 @@ describe('NetworkMapVlanPanel, data and voice VLAN', () => {
 
   it('switches thin lines', async () => {
     const w = render()
-    await w.get('input[type="checkbox"]').setValue(false)
+    await w.get('.vlan-panel__ports input[type="checkbox"]').setValue(false)
     expect(w.emitted('update:quietPorts')).toEqual([[false]])
   })
 
@@ -126,7 +138,7 @@ describe('NetworkMapVlanPanel, data and voice VLAN', () => {
     const w = render()
     expect(button(w, 'Confirm or change…')).toBeUndefined()
     expect(ports(w).text()).toContain('Data 10')
-    expect(ports(render(withPorts({ data: null, voice: null }))).exists()).toBe(false)
+    expect(ports(render(withPorts({ data: [], voice: null }))).exists()).toBe(false)
   })
 
   it('confirms what was detected in one step', async () => {
@@ -137,8 +149,37 @@ describe('NetworkMapVlanPanel, data and voice VLAN', () => {
     expect(w.text()).toContain('recognized by its name')
     await button(w, 'Save').trigger('click')
     await flushPromises()
-    expect(port.save).toHaveBeenCalledWith({ targetId: 7, data: 10, voice: 30 })
+    expect(port.save).toHaveBeenCalledWith({ targetId: 7, data: [10], voice: 30 })
     expect(dialogOpen(w)).toBe(false)
+  })
+
+  it('has a second data VLAN only for a user who asks for the field', async () => {
+    port.save.mockResolvedValue()
+    const w = render()
+    await button(w, 'Confirm or change…').trigger('click')
+    expect(w.findComponent(MultiSelect).exists()).toBe(false)
+    await button(w, 'Add another data VLAN').trigger('click')
+    expect(w.text()).toContain('Not recommended')
+
+    const more = w.getComponent(MultiSelect)
+    expect(more.props('options').map((o) => o.value)).toEqual([30, 171])
+    await more.vm.$emit('update:modelValue', [30])
+    await flushPromises()
+    expect(w.text()).toContain('Choose a different VLAN')
+    expect(button(w, 'Save').attributes('disabled')).toBeDefined()
+
+    await more.vm.$emit('update:modelValue', [171])
+    await flushPromises()
+    await button(w, 'Save').trigger('click')
+    expect(port.save).toHaveBeenCalledWith({ targetId: 7, data: [10, 171], voice: 30 })
+  })
+
+  it('shows every data VLAN that was chosen', async () => {
+    const w = render(withPorts({ data: [10, 171], confirmed: true }))
+    expect(ports(w).text()).toContain('Data 171')
+    await button(w, 'Change…').trigger('click')
+    expect(w.getComponent(MultiSelect).props('modelValue')).toEqual([171])
+    expect(button(w, 'Add another data VLAN')).toBeUndefined()
   })
 
   it('keeps the dialog open and says why when saving fails', async () => {

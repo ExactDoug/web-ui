@@ -67,13 +67,13 @@ export function useMapPortVlans(objectId) {
   }
 
   /**
-   * @param {{ targetId: number, data: number | null, voice: number | null }} choice - null = none
+   * @param {{ targetId: number, data: number[], voice: number | null }} choice - null = none
    */
   async function save({ targetId, data, voice }) {
     const onSelf = targetId === id.value
     try {
-      for (const [name, vlan] of [
-        [DATA_VLAN_ATTRIBUTE, data],
+      for (const [name, vlans] of [
+        [DATA_VLAN_ATTRIBUTE, data.join(', ')],
         [VOICE_VLAN_ATTRIBUTE, voice],
       ]) {
         const mine = stored.value.find((a) => a.name === name && isOwn(a))
@@ -81,7 +81,7 @@ export function useMapPortVlans(objectId) {
           id: targetId,
           name,
           payload: {
-            value: `${vlan ?? 'none'}`,
+            value: `${vlans || 'none'}`,
             inheritable: !onSelf || !!mine?.flags?.inheritable,
           },
         })

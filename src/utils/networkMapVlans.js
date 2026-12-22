@@ -35,8 +35,11 @@ export const DEFAULT_VLAN_SETTINGS = Object.freeze({
   chipsAbove: 0,
   chipSpacing: 400,
   chipGap: 120,
-  /** Of the ordinary ports: a VLAN id, 0 for none, null = as detected. */
-  dataVlan: null,
+  /** Mark the VLANs that are configured at one end of a link only. */
+  endMarks: true,
+  /** Of the ordinary ports: VLAN ids, null = as detected. */
+  dataVlans: null,
+  /** A VLAN id, 0 for none, null = as detected. */
   voiceVlan: null,
 })
 
@@ -90,6 +93,14 @@ function parsePortVlan(value) {
   return /^\d+$/.test(text) && isVlanId(Number(text)) ? Number(text) : null
 }
 
+/** `10`, or `10, 20` for more than one; an empty list for `none`. */
+function parseDataVlans(value) {
+  const ids = String(value)
+    .match(/[^\s,]+/g)
+    ?.map(parsePortVlan) ?? [null]
+  return ids.includes(null) ? null : [...new Set(ids)].filter(Boolean)
+}
+
 /**
  * @param {{ name: string, value: string }[] | null | undefined} attributes - custom attributes of
  *   the map, inherited ones included
@@ -119,7 +130,8 @@ export function parseVlanSettings(attributes) {
       d.chipSpacing,
     ),
     chipGap: read('vlanChipGap', (v) => parseNumber(v, d.chipGap, 0, 5000), d.chipGap),
-    dataVlan: read('vlanData', parsePortVlan, d.dataVlan),
+    endMarks: read('vlanEndMarks', (v) => parseSwitch(v, d.endMarks), d.endMarks),
+    dataVlans: read('vlanData', parseDataVlans, d.dataVlans),
     voiceVlan: read('vlanVoice', parsePortVlan, d.voiceVlan),
   }
 }
@@ -244,13 +256,13 @@ export function detectPortVlans(links, { hidden }, names = new Map()) {
   return { data, voice, voiceBy, ports, ofPorts }
 }
 
-/** What the map says goes before what was found; 0 is the map saying there is none. */
+/** What the map says goes before what was found. Detection never gives more than one data VLAN. */
 function resolvePortVlans(settings, detected) {
-  const pick = (set, found) => (set === null ? found : set || null)
+  const { dataVlans, voiceVlan } = settings
   return {
-    data: pick(settings.dataVlan, detected.data),
-    voice: pick(settings.voiceVlan, detected.voice),
-    confirmed: settings.dataVlan !== null && settings.voiceVlan !== null,
+    data: dataVlans ?? (detected.data === null ? [] : [detected.data]),
+    voice: voiceVlan === null ? detected.voice : voiceVlan || null,
+    confirmed: dataVlans !== null && voiceVlan !== null,
     detected,
   }
 }
@@ -273,8 +285,9 @@ export function mapHasVlans(mapData) {
  * @param {object} mapData - internal map, all layers
  * @returns {{
  *   settings: typeof DEFAULT_VLAN_SETTINGS,
- *   portVlans: { data: number | null, voice: number | null, confirmed: boolean,
+ *   portVlans: { data: number[], voice: number | null, confirmed: boolean,
  *     detected: ReturnType<typeof detectPortVlans> },
+ *   oneEnded: boolean, whether a link has a VLAN at one end only
  *   vlans: { id: number, name: string, color: string, links: number }[],
  *   colors: Map<number, string>,
  * }}
@@ -300,7 +313,13 @@ export function buildVlanOverlay(mapData) {
       return { id, name: vlanName(id, mapData.vlanNames?.get(id)), color, links: counts.get(id) }
     })
   const detected = detectPortVlans(links, settings, mapData.vlanNames)
-  return { settings, portVlans: resolvePortVlans(settings, detected), vlans, colors }
+  const oneEnded = links.some((link) =>
+    vlanLanes({
+      source: without(link.vlans1, settings.hidden),
+      target: without(link.vlans2, settings.hidden),
+    }).some((lane) => lane.end !== 'both'),
+  )
+  return { settings, portVlans: resolvePortVlans(settings, detected), oneEnded, vlans, colors }
 }
 
 /** On an ordinary port, so that the other links stand out. */
@@ -309,28 +328,37 @@ const QUIET_STRIPE_WIDTH = 2
 export const CHIP_LINE_WIDTH = 4
 export const CHIP_THICKNESS = 14
 
+/** Two data VLANs on one port are unusual, so such a port is no ordinary one. */
+function isOrdinaryPort(ids, { data, voice }) {
+  return (
+    ids.every((id) => id === voice || data.includes(id)) &&
+    ids.filter((id) => data.includes(id)).length <= 1
+  )
+}
+
 /**
  * @param {{ source: number[] | null, target: number[] | null, blocked: boolean }} line
  * @param {ReturnType<typeof buildVlanOverlay>} overlay
- * @param {boolean} quietPorts - draw ports with nothing but the data and voice VLAN thin
+ * @param {{ quietPorts: boolean, endMarks: boolean }} options - `quietPorts` draws ports with
+ *   nothing but a data and the voice VLAN thin; without `endMarks` a VLAN at one end only looks
+ *   like any other
  * @returns {{ lanes: object[], mode: 'stripes' | 'chips', stripeWidth: number, outline: boolean,
  *   width: number } | null} null for a line without VLAN data; `width` is what the line takes up
  */
-export function vlanLineStyle(line, overlay, quietPorts) {
+export function vlanLineStyle(line, overlay, { quietPorts, endMarks }) {
   const { settings, portVlans } = overlay
   const shown = {
     source: without(line.source, settings.hidden),
     target: without(line.target, settings.hidden),
     blocked: line.blocked,
   }
-  const lanes = vlanLanes(shown)
+  const lanes = vlanLanes(shown).map((lane) => (endMarks ? lane : { ...lane, end: 'both' }))
   if (!lanes.length) return null
   if (settings.chipsAbove && lanes.length > settings.chipsAbove) {
     return { lanes, mode: 'chips', stripeWidth: 0, outline: false, width: CHIP_THICKNESS }
   }
-  const ordinary = [portVlans.data, portVlans.voice]
-  const quiet =
-    quietPorts && !line.blocked && !!endPortVlans(shown)?.every((id) => ordinary.includes(id))
+  const port = endPortVlans(shown)
+  const quiet = quietPorts && !line.blocked && !!port && isOrdinaryPort(port, portVlans)
   const stripeWidth = quiet ? QUIET_STRIPE_WIDTH : settings.stripeWidth
   const outline = settings.outline && !quiet && lanes.length > 1
   return {

@@ -21,8 +21,8 @@ function figure(
     fanOffset: 0,
     style: vlanLineStyle(
       { source, target, blocked },
-      { settings, portVlans: { data: null, voice: null } },
-      true,
+      { settings, portVlans: { data: [], voice: null } },
+      { quietPorts: true, endMarks: true },
     ),
     colorOf: (id) => `c${id}`,
     settings,

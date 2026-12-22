@@ -37,6 +37,15 @@ describe('useMapVlanOverlay', () => {
     expect(useMapVlanOverlay(mapData([1]), true).shown.value).toBe(true)
   })
 
+  it('marks one-end VLANs unless the map or the user says no', () => {
+    const marks = (attributes, choice) =>
+      useMapVlanOverlay(mapData([1], attributes), true, choice).endMarks.value
+    expect(marks({})).toBe(true)
+    expect(marks({ 'map.vlanEndMarks': 'off' })).toBe(false)
+    expect(marks({ 'map.vlanEndMarks': 'off' }, true)).toBe(true)
+    expect(marks({}, false)).toBe(false)
+  })
+
   it('drops the focused VLAN once the map no longer has it', () => {
     const map = ref(mapData([10, 20]))
     const { focusedVlan } = useMapVlanOverlay(map, true)

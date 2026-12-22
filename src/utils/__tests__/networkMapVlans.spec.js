@@ -46,6 +46,7 @@ describe('parseVlanSettings', () => {
         'map.vlanChipsAbove': '5',
         'map.vlanChipSpacing': '300',
         'map.vlanChipGap': '80',
+        'map.vlanEndMarks': '0',
         'map.vlanData': '10',
         'map.vlanVoice': 'none',
       }),
@@ -59,7 +60,8 @@ describe('parseVlanSettings', () => {
       chipsAbove: 5,
       chipSpacing: 300,
       chipGap: 80,
-      dataVlan: 10,
+      endMarks: false,
+      dataVlans: [10],
       voiceVlan: 0,
     })
   })
@@ -81,9 +83,17 @@ describe('parseVlanSettings', () => {
   })
 
   it('goes back to detection for a data or voice VLAN that is not one', () => {
-    for (const value of ['5000', '-3', 'office', '10, 20']) {
-      expect(parseVlanSettings(attrs({ 'map.vlanData': value })).dataVlan).toBeNull()
+    for (const value of ['5000', '-3', 'office', '10, office', ',']) {
+      const settings = parseVlanSettings(attrs({ 'map.vlanData': value, 'map.vlanVoice': value }))
+      expect([settings.dataVlans, settings.voiceVlan]).toEqual([null, null])
     }
+  })
+
+  it('takes more than one data VLAN, but one voice VLAN', () => {
+    const read = (value) =>
+      parseVlanSettings(attrs({ 'map.vlanData': value, 'map.vlanVoice': value }))
+    expect(read('171, 10,10')).toMatchObject({ dataVlans: [171, 10], voiceVlan: null })
+    expect(read('none')).toMatchObject({ dataVlans: [], voiceVlan: 0 })
   })
 
   it('does not run past the last VLAN id in a range', () => {
@@ -187,14 +197,27 @@ describe('buildVlanOverlay', () => {
     const links = ['a', 'b', 'c'].map((id) => link(id, [10, 30], null))
     const names = new Map([[30, 'Voice']])
     const ports = (values) => buildVlanOverlay(map(links, attrs(values), names)).portVlans
-    expect(ports({})).toMatchObject({ data: 10, voice: 30, confirmed: false })
-    expect(ports({ 'map.vlanData': '20' })).toMatchObject({ data: 20, voice: 30, confirmed: false })
+    expect(ports({})).toMatchObject({ data: [10], voice: 30, confirmed: false })
+    expect(ports({ 'map.vlanData': '20' })).toMatchObject({
+      data: [20],
+      voice: 30,
+      confirmed: false,
+    })
     expect(ports({ 'map.vlanData': '30', 'map.vlanVoice': 'none' })).toMatchObject({
-      data: 30,
+      data: [30],
       voice: null,
       confirmed: true,
       detected: { data: 10, voice: 30 },
     })
+    expect(ports({ 'map.vlanData': 'none' }).data).toEqual([])
+    expect(buildVlanOverlay(map([link('a', [10], null)])).portVlans.data).toEqual([])
+  })
+
+  it('knows whether a visible VLAN is at one end of a link only', () => {
+    const oneEnded = (...links) => buildVlanOverlay(map(links)).oneEnded
+    expect(oneEnded(link('a', [10], [10]), link('b', [10, 20], [10]))).toBe(true)
+    expect(oneEnded(link('a', [10], [10]), link('b', [10, 20], null))).toBe(false)
+    expect(oneEnded(link('a', [10, 1002], [10]))).toBe(false)
   })
 })
 
@@ -289,45 +312,45 @@ describe('detectPortVlans', () => {
 })
 
 describe('vlanLineStyle', () => {
-  const overlay = (settings = {}, data = null, voice = null) => ({
+  const ON = { quietPorts: true, endMarks: true }
+  const overlay = (settings = {}, data = [], voice = null) => ({
     settings: { ...DEFAULT_VLAN_SETTINGS, ...settings },
     portVlans: { data, voice },
   })
 
   it('has nothing for a line without VLAN data, or with hidden VLANs only', () => {
-    expect(vlanLineStyle(line(null, null), overlay(), true)).toBeNull()
-    expect(vlanLineStyle(line([1002, 1003], null), overlay(), true)).toBeNull()
+    expect(vlanLineStyle(line(null, null), overlay(), ON)).toBeNull()
+    expect(vlanLineStyle(line([1002, 1003], null), overlay(), ON)).toBeNull()
   })
 
   it('outlines stripes, but not a single VLAN', () => {
-    expect(vlanLineStyle(line([1, 2, 3], null), overlay(), true)).toMatchObject({
+    expect(vlanLineStyle(line([1, 2, 3], null), overlay(), ON)).toMatchObject({
       mode: 'stripes',
       outline: true,
       width: 11,
     })
-    expect(vlanLineStyle(line([1], null), overlay(), true)).toMatchObject({
+    expect(vlanLineStyle(line([1], null), overlay(), ON)).toMatchObject({
       outline: false,
       width: 3,
     })
-    expect(vlanLineStyle(line([1, 2], null), overlay({ outline: false }), true).outline).toBe(false)
+    expect(vlanLineStyle(line([1, 2], null), overlay({ outline: false }), ON).outline).toBe(false)
   })
 
   it('switches to chips above the set number of VLANs, never by default', () => {
     const many = Array.from({ length: 20 }, (_, i) => i + 1)
-    expect(vlanLineStyle(line(many, null), overlay(), true).mode).toBe('stripes')
-    expect(vlanLineStyle(line([1, 2, 3], null), overlay({ chipsAbove: 3 }), true).mode).toBe(
+    expect(vlanLineStyle(line(many, null), overlay(), ON).mode).toBe('stripes')
+    expect(vlanLineStyle(line([1, 2, 3], null), overlay({ chipsAbove: 3 }), ON).mode).toBe(
       'stripes',
     )
-    expect(vlanLineStyle(line([1, 2, 3, 4], null), overlay({ chipsAbove: 3 }), true)).toMatchObject(
-      {
-        mode: 'chips',
-        width: CHIP_THICKNESS,
-      },
-    )
+    expect(vlanLineStyle(line([1, 2, 3, 4], null), overlay({ chipsAbove: 3 }), ON)).toMatchObject({
+      mode: 'chips',
+      width: CHIP_THICKNESS,
+    })
   })
 
   it('thins ports with only the data and voice VLAN, and only while that is on', () => {
-    const thin = (l, on = true) => vlanLineStyle(l, overlay({}, 10, 30), on).stripeWidth === 2
+    const thin = (l, on = true) =>
+      vlanLineStyle(l, overlay({}, [10], 30), { ...ON, quietPorts: on }).stripeWidth === 2
     expect(thin(line([10, 30], null))).toBe(true)
     expect(thin(line(null, [10]))).toBe(true)
     expect(thin(line([30, 1002], null))).toBe(true)
@@ -336,14 +359,29 @@ describe('vlanLineStyle', () => {
     expect(thin(line([10, 20, 30], null))).toBe(false)
   })
 
+  it('thins a port with any one of several data VLANs, not one with two of them', () => {
+    const thin = (ids) =>
+      vlanLineStyle(line(ids, null), overlay({}, [10, 171], 20), ON).stripeWidth === 2
+    expect(thin([171, 20])).toBe(true)
+    expect(thin([171])).toBe(true)
+    expect(thin([10, 171])).toBe(false)
+  })
+
+  it('without end marks, a VLAN at one end only looks like any other', () => {
+    const ends = (endMarks) =>
+      vlanLineStyle(line([10, 20], [10]), overlay(), { ...ON, endMarks }).lanes.map((l) => l.end)
+    expect(ends(true)).toEqual(['both', 'source'])
+    expect(ends(false)).toEqual(['both', 'both'])
+  })
+
   it('never thins a link between switches or a blocked one', () => {
-    const thin = (l) => vlanLineStyle(l, overlay({}, 10, 30), true).stripeWidth === 2
+    const thin = (l) => vlanLineStyle(l, overlay({}, [10], 30), ON).stripeWidth === 2
     expect(thin(line([10, 30], [10, 30]))).toBe(false)
     expect(thin(line([10, 30], null, true))).toBe(false)
   })
 
   it('thins nothing where neither VLAN is known', () => {
-    expect(vlanLineStyle(line([10], null), overlay(), true).stripeWidth).toBe(3)
+    expect(vlanLineStyle(line([10], null), overlay(), ON).stripeWidth).toBe(3)
   })
 })
 

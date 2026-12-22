@@ -3,6 +3,7 @@
 import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
+import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
 import FormField from '@/components/common/FormField.vue'
 
@@ -24,6 +25,9 @@ const emit = defineEmits(['update:visible', 'save', 'reset'])
 const NONE = 0
 
 const data = ref(NONE)
+/** Beyond the first. Seldom right, so the field for them opens on request. */
+const moreData = ref([])
+const moreShown = ref(false)
 const voice = ref(NONE)
 const targetId = ref(null)
 
@@ -31,7 +35,10 @@ watch(
   () => props.visible,
   (open) => {
     if (!open) return
-    data.value = props.overlay.portVlans.data ?? NONE
+    const [first, ...more] = props.overlay.portVlans.data
+    data.value = first ?? NONE
+    moreData.value = more
+    moreShown.value = more.length > 0
     voice.value = props.overlay.portVlans.voice ?? NONE
     targetId.value = props.currentTargetId
   },
@@ -43,11 +50,17 @@ const vlanLabel = ({ id, name }) => (name ? `${id} ${name}` : `${id}`)
 /** A VLAN that was chosen earlier and is on no link now stays in the list. */
 const vlanOptions = computed(() => {
   const known = new Map(props.overlay.vlans.map((vlan) => [vlan.id, vlanLabel(vlan)]))
-  for (const id of [props.overlay.portVlans.data, props.overlay.portVlans.voice]) {
+  for (const id of [...props.overlay.portVlans.data, props.overlay.portVlans.voice]) {
     if (id !== null && !known.has(id)) known.set(id, `${id} (not on this map)`)
   }
   return [{ value: NONE, label: 'None' }, ...[...known].map(([value, label]) => ({ value, label }))]
 })
+
+const moreOptions = computed(() =>
+  vlanOptions.value.filter(({ value }) => value !== NONE && value !== data.value),
+)
+
+const dataVlans = computed(() => [...new Set([data.value, ...moreData.value])].filter(Boolean))
 
 const targetOptions = computed(() =>
   props.targets.map((target) => ({
@@ -74,12 +87,12 @@ const detection = computed(() => {
   return [`Detected: ${roles.join(', ')}.`, share, how].filter(Boolean).join(' ')
 })
 
-const sameTwice = computed(() => data.value !== NONE && data.value === voice.value)
+const sameTwice = computed(() => dataVlans.value.includes(voice.value))
 
 function onSave() {
   emit('save', {
     targetId: targetId.value,
-    data: data.value || null,
+    data: dataVlans.value,
     voice: voice.value || null,
   })
 }
@@ -106,6 +119,33 @@ function onSave() {
           option-label="label"
           option-value="value"
           filter
+          class="port-vlans__control"
+        />
+      </FormField>
+      <Button
+        v-if="!moreShown"
+        label="Add another data VLAN"
+        size="small"
+        text
+        class="port-vlans__more"
+        :disabled="data === NONE"
+        @click="moreShown = true"
+      />
+      <FormField
+        v-else
+        v-slot="{ id }"
+        label="More Data VLANs"
+        hint="Not recommended: ports with these are drawn thin too, so they are easy to overlook."
+      >
+        <MultiSelect
+          v-model="moreData"
+          :input-id="id"
+          :options="moreOptions"
+          option-label="label"
+          option-value="value"
+          filter
+          :show-toggle-all="false"
+          placeholder="None"
           class="port-vlans__control"
         />
       </FormField>
@@ -180,6 +220,12 @@ function onSave() {
 
 .port-vlans__control {
   width: 100%;
+}
+
+.port-vlans__more {
+  align-self: flex-start;
+  margin-block: -0.5rem;
+  margin-inline-start: -0.5rem;
 }
 
 .port-vlans__reset {

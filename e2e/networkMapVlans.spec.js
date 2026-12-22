@@ -114,3 +114,68 @@ test('the detected data and voice VLAN can be corrected for a whole folder', asy
   await expect(ports).toContainText('Detected')
   await expect(thin).toHaveCount(9)
 })
+
+test('one-end marks can be turned off, and stay off for the map', async ({ page }) => {
+  await openMap(page, 605)
+  const marks = canvas(page).locator('[data-vlan-stop]')
+  await expect(marks).toHaveCount(3)
+  await panel(page).getByLabel('Mark one-end VLANs').uncheck()
+  await expect(marks).toHaveCount(0)
+  await expect(links(page)).toHaveCount(17)
+
+  await page.reload()
+  await expect(links(page)).toHaveCount(17)
+  await expect(marks).toHaveCount(0)
+
+  await openMap(page, 606)
+  await expect(canvas(page).locator('.vlan-absent').first()).toBeVisible()
+})
+
+test('a second data VLAN can be added, with a word of warning', async ({ page }) => {
+  await openMap(page, 605)
+  const ports = panel(page).locator('.vlan-panel__ports')
+  const thin = canvas(page).locator('.vlan-stripe[stroke-width="2"]')
+  await expect(thin).toHaveCount(9)
+
+  await ports.getByRole('button', { name: 'Confirm or change' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Data and Voice VLAN' })
+  await dialog.getByRole('button', { name: 'Add another data VLAN' }).click()
+  await expect(dialog).toContainText('Not recommended')
+  await dialog.locator('.p-multiselect').click()
+  await page.getByRole('option', { name: '20 Printers' }).click()
+  await dialog.getByText('Ports with only these').click()
+  const [request] = await Promise.all([
+    page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/map.vlanData')),
+    dialog.getByRole('button', { name: 'Save' }).click(),
+  ])
+  expect(request.postDataJSON().value).toBe('10, 20')
+
+  // The printer joins them.
+  await expect(ports).toContainText('Data 20')
+  await expect(thin).toHaveCount(10)
+
+  await ports.getByRole('button', { name: 'Change' }).click()
+  await dialog.getByRole('button', { name: 'Use detection' }).click()
+  await expect(thin).toHaveCount(9)
+})
+
+test('a node that gets worse still flashes its links', async ({ page }) => {
+  await page.clock.install()
+  let worse = false
+  // server-sw
+  await page.route('**/v1/objects/2090001005', async (route) => {
+    const response = await route.fetch()
+    const node = await response.json()
+    await route.fulfill({ response, json: worse ? { ...node, status: 4 } : node })
+  })
+  await openMap(page, 605)
+  await expect(links(page)).toHaveCount(17)
+
+  worse = true
+  // Devices are read again when the user comes back to a page left for a while.
+  await page.clock.fastForward('10:00')
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  // Its three links are left to the graph, which draws them red, and then come back.
+  await expect(links(page)).toHaveCount(14)
+  await expect(links(page)).toHaveCount(17)
+})

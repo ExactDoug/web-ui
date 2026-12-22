@@ -640,17 +640,23 @@ const {
   available: vlansAvailable,
   shown: vlansShown,
   overlay: vlanOverlay,
+  endMarks: vlanEndMarks,
   focusedVlan,
   hoveredLinkId: hoveredVlanLinkId,
   linkDetails: vlanLinkDetails,
   selectLinks: selectVlanLinks,
 } = useMapVlanOverlay(
   () => (isGeoCanvas.value ? null : activeMapData.value),
-  () => networkMapStore.vlanOverlayChoice(selectedMapId.value),
+  () => networkMapStore.vlanChoice('vlanOverlay', selectedMapId.value),
+  () => networkMapStore.vlanChoice('vlanEndMarks', selectedMapId.value),
 )
 
 function setVlansShown(on) {
-  networkMapStore.setVlanOverlay(selectedMapId.value, on)
+  networkMapStore.setVlanChoice('vlanOverlay', selectedMapId.value, on)
+}
+
+function setVlanEndMarks(on) {
+  networkMapStore.setVlanChoice('vlanEndMarks', selectedMapId.value, on)
 }
 
 /** Fit to pins, or stored centre/zoom. */
@@ -2530,6 +2536,8 @@ function handleEdgeContextMenu(event, edgeData) {
             <NetworkMapVlanPanel
               v-model:focused-vlan="focusedVlan"
               v-model:quiet-ports="mapViewState.quietVlanPorts"
+              :end-marks="vlanEndMarks"
+              @update:end-marks="setVlanEndMarks"
               :object-id="layoutEditMode ? null : Number(selectedMapId)"
               :overlay="vlanOverlay"
               :link-details="vlanLinkDetails"
@@ -2588,6 +2596,7 @@ function handleEdgeContextMenu(event, edgeData) {
           :heatmap-enabled="heatmapEnabled"
           :vlan-overlay="vlanOverlay"
           :quiet-vlan-ports="mapViewState.quietVlanPorts"
+          :vlan-end-marks="vlanEndMarks"
           :focused-vlan="focusedVlan"
           @edge-hover="hoveredVlanLinkId = $event"
           @update:table-offsets="setTableOffsets"
