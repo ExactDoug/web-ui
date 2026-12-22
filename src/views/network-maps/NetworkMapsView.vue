@@ -674,7 +674,10 @@ const exportMapData = ref(null)
 const mapDciSources = computed(() => {
   const sources = []
   const sourceMap = exportMapData.value ?? activeMapData.value
-  if (exportMapData.value || (!mapViewState.value.hideLinks && !mapViewState.value.hideLinkLabels)) {
+  if (
+    exportMapData.value ||
+    (!mapViewState.value.hideLinks && !mapViewState.value.hideLinkLabels)
+  ) {
     for (const link of sourceMap?.links ?? []) sources.push(...(link.dciList ?? []))
   }
   for (const el of sourceMap?.elements ?? []) {
@@ -1110,7 +1113,11 @@ async function handleSvgExport() {
   const snapshot = mapData.value
   const mapId = selectedMapId.value
   if (resolveMapBackdrop(snapshot).type === 'geo') {
-    toast.add({ severity: 'warn', summary: 'SVG export is unavailable for tile backgrounds', life: 5000 })
+    toast.add({
+      severity: 'warn',
+      summary: 'SVG export is unavailable for tile backgrounds',
+      life: 5000,
+    })
     return
   }
   exportMapData.value = snapshot
@@ -1141,7 +1148,12 @@ async function handleSvgExport() {
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   } catch (error) {
-    toast.add({ severity: 'error', summary: 'SVG export failed', detail: error.message, life: 6000 })
+    toast.add({
+      severity: 'error',
+      summary: 'SVG export failed',
+      detail: error.message,
+      life: 6000,
+    })
   } finally {
     exportMapData.value = null
   }
