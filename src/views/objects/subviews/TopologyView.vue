@@ -6,9 +6,11 @@ import ProgressSpinner from 'primevue/progressspinner'
 import ContextMenu from 'primevue/contextmenu'
 import NetworkMapCanvas from '@/components/network-maps/NetworkMapCanvas.vue'
 import NetworkMapSideToolbar from '@/components/network-maps/NetworkMapSideToolbar.vue'
+import NetworkMapVlanPanel from '@/components/network-maps/NetworkMapVlanPanel.vue'
 import TopologyToolbar from '@/components/topology/TopologyToolbar.vue'
 import QueryErrorState from '@/components/common/QueryErrorState.vue'
 import { adaptObject } from '@/api/objectAdapters'
+import { useMapVlanOverlay } from '@/composables/useMapVlanOverlay'
 import { useObjectsByIds } from '@/queries/useObjectQueries'
 import { useTopology } from '@/queries/useTopologyQueries'
 import { userPrefs } from '@/utils/appStorage'
@@ -70,6 +72,10 @@ const PREF_DEFAULTS = {
   hideLinkLabels: false,
   mergeParallelLinks: false,
   overflowTables: true,
+  showVlans: false,
+  quietVlanPorts: true,
+  /** Null = as the node's containers set it. */
+  vlanEndMarks: null,
   showGrid: false,
   physicalLinks: false,
   displayMode: ICON_DISPLAY_MODE,
@@ -84,7 +90,8 @@ function loadPrefs() {
   const prefs = {}
   for (const [key, fallback] of Object.entries(PREF_DEFAULTS)) {
     const stored = userPrefs.get(prefField(key))
-    prefs[key] = typeof stored === typeof fallback ? stored : fallback
+    const type = fallback === null ? 'boolean' : typeof fallback
+    prefs[key] = typeof stored === type ? stored : fallback
   }
   if (!VALID_LAYOUTS.has(prefs.layout)) prefs.layout = PREF_DEFAULTS.layout
   if (!DISPLAY_MODE_LABELS[prefs.displayMode]) prefs.displayMode = PREF_DEFAULTS.displayMode
@@ -173,6 +180,7 @@ watch(
 
 watch([objectId, activeType], () => {
   pendingFit = true
+  focusedVlan.value = null
   searchTerm.value = ''
 })
 
@@ -207,8 +215,25 @@ const mapData = computed(() => {
     flags: displayFlags.value,
     objectDisplayMode: prefs.value.displayMode,
   })
+  // The object's own attributes carry what its containers set for their maps.
+  doc.customAttributes = props.object?.customAttributes
   return adaptApiNetworkMap(doc, objectsById.value)
 })
+
+const {
+  available: vlansAvailable,
+  shown: vlansShown,
+  overlay: vlanOverlay,
+  endMarks: vlanEndMarks,
+  focusedVlan,
+  hoveredLinkId: hoveredVlanLinkId,
+  linkDetails: vlanLinkDetails,
+  selectLinks: selectVlanLinks,
+} = useMapVlanOverlay(
+  mapData,
+  () => prefs.value.showVlans,
+  () => prefs.value.vlanEndMarks,
+)
 
 // `pi-fw` alone keeps unchecked labels aligned with checked ones.
 const checkIcon = (on) => (on ? 'pi pi-check' : 'pi pi-fw')
@@ -365,6 +390,12 @@ const errorMessage = computed(() => {
           :hide-link-labels="prefs.hideLinkLabels"
           :link-merge-threshold="linkMergeThreshold"
           :overflow-tables="prefs.overflowTables"
+          :vlan-overlay="vlanOverlay"
+          :quiet-vlan-ports="prefs.quietVlanPorts"
+          :vlan-end-marks="vlanEndMarks"
+          :focused-vlan="focusedVlan"
+          @edge-hover="hoveredVlanLinkId = $event"
+          @edge-select="selectVlanLinks"
           @node-moved="handleNodeMoved"
           @node-dblclick="handleNodeDblClick"
           @node-middleclick="handleNodeMiddleClick"
@@ -379,8 +410,24 @@ const errorMessage = computed(() => {
             v-model:hide-link-labels="prefs.hideLinkLabels"
             v-model:merge-parallel-links="prefs.mergeParallelLinks"
             v-model:overflow-tables="prefs.overflowTables"
+            :vlans-available="vlansAvailable"
+            :show-vlans="vlansShown"
+            @update:show-vlans="prefs.showVlans = $event"
             v-model:show-grid="prefs.showGrid"
             :geo-toggle="false"
+          />
+        </div>
+
+        <div v-if="vlanOverlay && !prefs.hideLinks" class="legend-slot">
+          <NetworkMapVlanPanel
+            v-model:focused-vlan="focusedVlan"
+            v-model:quiet-ports="prefs.quietVlanPorts"
+            :end-marks="vlanEndMarks"
+            @update:end-marks="prefs.vlanEndMarks = $event"
+            :object-id="object?.id ?? null"
+            :overlay="vlanOverlay"
+            :link-details="vlanLinkDetails"
+            @close="prefs.showVlans = false"
           />
         </div>
 
@@ -464,6 +511,13 @@ const errorMessage = computed(() => {
   top: 1.25rem;
   right: 1.25rem;
   z-index: 11;
+}
+
+.legend-slot {
+  position: absolute;
+  bottom: 1.25rem;
+  left: 1.25rem;
+  z-index: 10;
 }
 
 .zoom-controls {

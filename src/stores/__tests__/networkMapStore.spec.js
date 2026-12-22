@@ -139,3 +139,31 @@ describe('networkMapStore hidden layers', () => {
     expect(store.hiddenLayers(7)).toEqual(['Labels'])
   })
 })
+
+describe('networkMapStore VLAN overlay', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+  })
+
+  it('follows the map until the user switches it, then remembers per map', async () => {
+    const store = useNetworkMapStore()
+    expect(store.vlanChoice('vlanOverlay', 12)).toBeNull()
+    store.setVlanChoice('vlanOverlay', 12, true)
+    store.setVlanChoice('vlanOverlay', 13, false)
+    store.setVlanChoice('vlanEndMarks', 12, false)
+    expect(store.vlanChoice('vlanOverlay', 12)).toBe(true)
+    expect(store.vlanChoice('vlanOverlay', 13)).toBe(false)
+    expect(store.vlanChoice('vlanOverlay', 14)).toBeNull()
+    expect(store.vlanChoice('vlanEndMarks', 12)).toBe(false)
+    await nextTick()
+    expect(stored().vlanOverlay).toEqual({ 12: true, 13: false })
+    expect(stored().vlanEndMarks).toEqual({ 12: false })
+  })
+
+  it('ignores a switch without a map', () => {
+    const store = useNetworkMapStore()
+    store.setVlanChoice('vlanOverlay', null, true)
+    expect(store.viewState.vlanOverlay).toEqual({})
+  })
+})

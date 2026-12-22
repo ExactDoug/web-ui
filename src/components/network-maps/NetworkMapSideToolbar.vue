@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   Globe,
   Layers,
+  Cable,
 } from 'lucide-vue-next'
 
 defineProps({
@@ -19,6 +20,9 @@ defineProps({
   /** Edit mode always shows every link, so the toggle is off and disabled there. */
   mergeParallelLinks: { type: Boolean, default: false },
   overflowTables: { type: Boolean, default: true },
+  /** The map's links have VLANs to show. */
+  vlansAvailable: { type: Boolean, default: false },
+  showVlans: { type: Boolean, default: false },
   showGrid: { type: Boolean, default: false },
   snapToGrid: { type: Boolean, default: false },
   /** Align acts on the selection rather than the map. */
@@ -36,6 +40,7 @@ const emit = defineEmits([
   'update:hideLinkLabels',
   'update:mergeParallelLinks',
   'update:overflowTables',
+  'update:showVlans',
   'update:showGrid',
   'update:snapToGrid',
   'update:geoCanvas',
@@ -101,6 +106,22 @@ const emit = defineEmits([
     >
       <template #icon>
         <TableProperties :size="16" />
+      </template>
+    </Button>
+    <Button
+      v-if="vlansAvailable"
+      severity="secondary"
+      text
+      rounded
+      :class="{ 'tool-active': showVlans }"
+      :aria-pressed="showVlans"
+      aria-label="VLANs"
+      :disabled="hideLinks"
+      v-tooltip.left="showVlans ? 'Hide VLANs' : 'Show VLANs'"
+      @click="emit('update:showVlans', !showVlans)"
+    >
+      <template #icon>
+        <Cable :size="16" />
       </template>
     </Button>
     <Button

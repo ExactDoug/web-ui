@@ -14,6 +14,7 @@ import { MODERATE_TIER, STATIC_TIER } from './config'
 export const networkMapKeys = {
   all: () => ['network-maps'],
   tree: () => ['network-maps', 'tree'],
+  details: () => ['network-maps', 'detail'],
   /** Holds the raw map document; the objects it names live under `objectKeys.detail`. */
   detail: (id) => ['network-maps', 'detail', id],
 }

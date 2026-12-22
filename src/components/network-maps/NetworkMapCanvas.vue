@@ -38,6 +38,8 @@ import {
   groupLinkVisual,
   offsetEndpoints,
 } from '@/utils/networkMapParallelLinks'
+import { vlanElementIds, drawnLineVlans, vlanLineStyle } from '@/utils/networkMapVlans'
+import { vlanLineFigure } from '@/utils/networkMapVlanDrawing'
 import { tilesForRect, buildTileUrl, offsetLatLon, TILE_SIZE } from '@/utils/osmTiles'
 import { useTileUrl } from '@/composables/useTileUrl'
 import { computeNodeVisual, NODE_RADIUS, LABEL_FONT_SIZE } from '@/utils/networkMapNodeVisual'
@@ -49,6 +51,7 @@ import MapNodeFigure from './MapNodeFigure.vue'
 import MapIconMasks from './MapIconMasks.vue'
 import NetworkMapLabelLeaders from './NetworkMapLabelLeaders.vue'
 import NetworkMapOverflowTable from './NetworkMapOverflowTable.vue'
+import NetworkMapVlanLinks from './NetworkMapVlanLinks.vue'
 import { computeDisplayName } from '@/utils/topologyUtils'
 import { matchesMapSearch } from '@/utils/networkMapObjectList'
 import { LAYOUT_RUNNERS } from '@/utils/layoutEngine'
@@ -92,6 +95,17 @@ const props = defineProps({
    */
   tableOffsets: { type: Object, default: null },
   /**
+   * Links in their VLANs' colors, from buildVlanOverlay(); null draws them as usual.
+   * @type {import('vue').PropType<object | null>}
+   */
+  vlanOverlay: { type: Object, default: null },
+  /** Ports with only the data and voice VLAN are drawn thin. */
+  quietVlanPorts: { type: Boolean, default: true },
+  /** Mark the VLANs that are configured at one end of a link only. */
+  vlanEndMarks: { type: Boolean, default: true },
+  /** Only this VLAN keeps its color; the rest of the map fades. */
+  focusedVlan: { type: Number, default: null },
+  /**
    * Modal: the backdrop page takes the pointer. Its edges size the page; a geographic backdrop
    * also drags to a new centre (legacy "grab the map") and zooms on the wheel.
    */
@@ -109,6 +123,7 @@ const emit = defineEmits([
   'node-select',
   'edge-select',
   'edge-contextmenu',
+  'edge-hover',
   'box-select-change',
   'layout-applied',
   'canvas-contextmenu',
@@ -255,14 +270,25 @@ function measureText(text, fontSize = LABEL_FONT_SIZE, fontWeight = 400) {
 
 const DEEMPHASIZED_OPACITY = 0.2
 
+/** Elements the focused VLAN reaches, or null. */
+const focusedVlanIds = computed(() =>
+  props.vlanOverlay ? vlanElementIds(props.mapData, props.focusedVlan) : null,
+)
+
 /** @param {string} id - element id */
 function isDeemphasized(id) {
+  if (focusedVlanIds.value && !focusedVlanIds.value.has(id)) return true
   return !!props.emphasizedIds && !props.emphasizedIds.has(id)
 }
 
-/** @param {{ sourceId: string, targetId: string }} link - label box or cy edge endpoints */
+/** @param {{ edgeId: string, sourceId: string, targetId: string }} link - label box or cy edge */
 function isLinkDeemphasized(link) {
+  if (focusedVlanIds.value && !lineCarriesVlan(link.edgeId, props.focusedVlan)) return true
   return isDeemphasized(link.sourceId) || isDeemphasized(link.targetId)
+}
+
+function lineCarriesVlan(edgeId, vlanId) {
+  return !!vlanStylesById.get(edgeId)?.lanes.some((lane) => lane.id === vlanId)
 }
 
 function rebuildOverlayNodes() {
@@ -348,6 +374,52 @@ const placedTables = ref([])
 // By edge id: one link or a merged group, with its fan offset. Not reactive.
 let drawnLinksById = new Map()
 
+// By edge id, for the lines the VLAN overlay paints. Not reactive.
+let vlanStylesById = new Map()
+
+const vlanInputs = () => [props.vlanOverlay, props.quietVlanPorts, props.vlanEndMarks]
+// What the edges were last built with.
+let builtVlanInputs = []
+
+const vlanFigures = shallowRef([])
+
+/** The overlay's marks keep clear of the link labels, so it follows them. */
+function rebuildVlanFigures() {
+  if (!cy || !props.vlanOverlay || props.hideLinks) {
+    if (vlanFigures.value.length) vlanFigures.value = []
+    return
+  }
+  const { colors, settings } = props.vlanOverlay
+  const figures = []
+  for (const ele of cy.edges()) {
+    const style = vlanStylesById.get(ele.id())
+    if (!style || isFlashing(ele)) continue
+    figures.push(
+      vlanLineFigure({
+        id: ele.id(),
+        points: [
+          ele.source().position(),
+          ...(ele.data('bendPoints') ?? []),
+          ele.target().position(),
+        ],
+        shapes: { source: nodeOutline(ele.source()), target: nodeOutline(ele.target()) },
+        fanOffset: ele.data('fanOffset') ?? 0,
+        style,
+        colorOf: (id) => colors.get(id),
+        settings,
+        labels: edgeLabels.value,
+      }),
+    )
+  }
+  vlanFigures.value = figures
+}
+
+/** For NetworkMapVlanLinks. */
+function isVlanLineDimmed(edgeId) {
+  const drawn = drawnLinksById.get(edgeId)
+  return !!drawn && isLinkDeemphasized({ edgeId, sourceId: drawn.from, targetId: drawn.to })
+}
+
 // Each layout starts from the previous one, so labels ease aside during a drag instead of
 // jumping.
 const labelLayoutState = createTableLayoutState()
@@ -399,6 +471,7 @@ function rebuildOverlayEdgeLabels(pass = 'warm') {
     edgeLabels.value = []
     placedTables.value = []
     clearTableRowHover()
+    rebuildVlanFigures()
     return
   }
   const boxes = []
@@ -457,6 +530,7 @@ function rebuildOverlayEdgeLabels(pass = 'warm') {
   })
   edgeLabels.value = labels
   placedTables.value = tables
+  rebuildVlanFigures()
   // A table that went away under the pointer never reports the pointer leaving.
   const row = hoveredTableRow.value
   if (row && !tables.some((t) => t.rows.some((r) => r.key === row.key))) clearTableRowHover()
@@ -1525,6 +1599,7 @@ function onBendPointMove(event) {
   if (edge?.length) {
     edge.data('bendPoints', points)
     cy.style().update()
+    rebuildVlanFigures()
     scheduleLabelLayout('warm')
   }
 }
@@ -1583,11 +1658,18 @@ function edgeEndpoint(ele, end) {
   return `${p.x}px ${p.y}px`
 }
 
+/** Lines outside the VLAN overlay, and the labels of those in it. */
+const VLAN_NEUTRAL_COLOR = '#94a3b8'
+
+function isFlashing(ele) {
+  return flashingNodes.value.has(ele.source().id()) || flashingNodes.value.has(ele.target().id())
+}
+
 function edgeLineColor(ele) {
-  if (flashingNodes.value.has(ele.source().id()) || flashingNodes.value.has(ele.target().id()))
-    return '#ef4444'
+  if (isFlashing(ele)) return '#ef4444'
   if (props.heatmapEnabled && ele.data('rawValue') !== undefined)
     return getHeatmapColor(ele.data('rawValue'), ele.data('maxValue'))
+  if (props.vlanOverlay) return VLAN_NEUTRAL_COLOR
   return ele.data('lineColor') ?? getLinkColor(ele.data())
 }
 
@@ -1628,6 +1710,8 @@ function buildCyStyle() {
         width: (ele) => {
           if (props.heatmapEnabled && ele.data('rawValue') !== undefined)
             return getHeatmapWidth(ele.data('rawValue'), ele.data('maxValue'))
+          // The room the overlay's figure takes, so all of it can be hovered and clicked.
+          if (ele.data('vlanWidth')) return ele.data('vlanWidth')
           return ele.data('lineWidth') ?? getLinkWidth(ele.data())
         },
         'line-color': edgeLineColor,
@@ -1650,7 +1734,11 @@ function buildCyStyle() {
         label: '',
         'z-index': 0,
         opacity: (ele) =>
-          isLinkDeemphasized({ sourceId: ele.source().id(), targetId: ele.target().id() })
+          isLinkDeemphasized({
+            edgeId: ele.id(),
+            sourceId: ele.source().id(),
+            targetId: ele.target().id(),
+          })
             ? DEEMPHASIZED_OPACITY
             : 1,
       },
@@ -1658,6 +1746,16 @@ function buildCyStyle() {
     {
       selector: 'edge:selected',
       style: { 'line-color': '#60a5fa' },
+    },
+    // NetworkMapVlanLinks paints these; what is left of them here is a selection halo and the
+    // flash of a node.
+    {
+      selector: 'edge.vlan',
+      style: { 'line-opacity': (ele) => (isFlashing(ele) ? 1 : 0) },
+    },
+    {
+      selector: 'edge.vlan:selected',
+      style: { 'underlay-color': '#60a5fa', 'underlay-opacity': 0.5, 'underlay-padding': 4 },
     },
     {
       selector: 'edge.table-row-hot',
@@ -1700,19 +1798,40 @@ function buildCyElements(mapData) {
   }
   // Dangling links stay in the data but cannot be drawn.
   const links = mapData.links.filter((link) => link.from && link.to)
+  const vlanStyle = (drawn) =>
+    props.vlanOverlay
+      ? vlanLineStyle(drawnLineVlans(drawn), props.vlanOverlay, {
+          quietPorts: props.quietVlanPorts,
+          endMarks: props.vlanEndMarks,
+        })
+      : null
   const drawnLinks = buildDrawnLinks(
     links,
     props.linkMergeThreshold,
     (link) => drawnBendPoints(link).length > 0,
+    (drawn) => vlanStyle(drawn)?.width ?? 0,
   )
   drawnLinksById = new Map(drawnLinks.map((drawn) => [drawn.id, drawn]))
+  vlanStylesById = new Map()
+  for (const drawn of drawnLinks) {
+    // Only the graph can draw a link from a node to itself.
+    const style = drawn.from === drawn.to ? null : vlanStyle(drawn)
+    if (style) vlanStylesById.set(drawn.id, style)
+  }
+  builtVlanInputs = vlanInputs()
   for (const drawn of drawnLinks) {
     els.push(drawn.kind === 'group' ? groupEdge(drawn, mapData) : linkEdge(drawn, mapData))
   }
   return els
 }
 
-function linkEdge({ link, fanOffset }, mapData) {
+/** Of an edge: fanned lines follow their nodes, VLAN lines are painted by the overlay. */
+function edgeClasses({ id, fanOffset }) {
+  return [fanOffset && 'fanned', vlanStylesById.has(id) && 'vlan'].filter(Boolean).join(' ')
+}
+
+function linkEdge(drawn, mapData) {
+  const { link, fanOffset } = drawn
   // Demo links have no `raw` and fall back to type heuristics.
   const visual = link.raw ? resolveLinkVisual(link, mapData.rawContent) : null
   const bendPoints = drawnBendPoints(link)
@@ -1730,13 +1849,14 @@ function linkEdge({ link, fanOffset }, mapData) {
       lineDash: visual?.dash ?? null,
       lineWidth: visual?.width ?? null,
       lineColor: visual?.color ?? null,
+      vlanWidth: vlanStylesById.get(drawn.id)?.width ?? null,
       bendPoints: bendPoints.length ? bendPoints : null,
       fanOffset,
       rawValue: link.dciData?.rawValue,
       maxValue: link.dciData?.maxValue,
       dciValue: link.dciData?.value,
     },
-    classes: fanOffset ? 'fanned' : '',
+    classes: edgeClasses(drawn),
   }
 }
 
@@ -1757,12 +1877,13 @@ function groupEdge(group, mapData) {
       lineDash: visual.dash,
       lineWidth: visual.width,
       lineColor: visual.color,
+      vlanWidth: vlanStylesById.get(group.id)?.width ?? null,
       bendPoints: null,
       fanOffset: group.fanOffset,
       isGroup: true,
       memberIds: group.members.map((member) => member.id),
     },
-    classes: group.fanOffset ? 'fanned' : '',
+    classes: edgeClasses(group),
   }
 }
 
@@ -1774,6 +1895,7 @@ function setupCyEvents() {
   // Icons follow the pointer at once; labels ease aside once per frame.
   cy.on('drag', 'node.object', () => {
     rebuildOverlayNodes()
+    rebuildVlanFigures()
     scheduleLabelLayout('warm')
   })
   cy.on('layoutstop', () => rebuildOverlay('settle'))
@@ -1791,9 +1913,11 @@ function setupCyEvents() {
   })
   cy.on('mouseover', 'edge', (evt) => {
     hoveredEdgeId.value = evt.target.id()
+    emit('edge-hover', evt.target.id())
   })
   cy.on('mouseout', 'edge', () => {
     hoveredEdgeId.value = null
+    emit('edge-hover', null)
   })
   // A drag can end with the pointer off the element, leaving hover stuck on.
   cy.on('dragfree', () => {
@@ -1863,6 +1987,7 @@ function setupCyEvents() {
       node.position(snapPoint(node.position(), props.gridSize))
       // The overlay only tracks `drag`, so it would stay where the pointer left it.
       rebuildOverlayNodes()
+      rebuildVlanFigures()
     }
     // Every dragged node fires its own dragfree.
     scheduleLabelLayout('settle')
@@ -1986,6 +2111,22 @@ watch(
   },
 )
 
+// It decides the lines' widths, and so how far parallel ones are apart. A refresh of the map
+// brings a new overlay too, already built in by then.
+watch(vlanInputs, (inputs) => {
+  if (!cy || inputs.every((input, i) => input === builtVlanInputs[i])) return
+  rebuildElements()
+})
+
+watch(
+  () => props.focusedVlan,
+  () => {
+    if (!cy || !props.vlanOverlay) return
+    rebuildOverlayNodes()
+    cy.style().update()
+  },
+)
+
 function rebuildElements() {
   const zoom = cy.zoom()
   const pan = cy.pan()
@@ -2014,7 +2155,10 @@ watch(
   () => props.draggable,
   (val) => cy?.$('node.object')[val ? 'grabify' : 'ungrabify'](),
 )
-watch(flashingNodes, () => cy?.style().update())
+watch(flashingNodes, () => {
+  cy?.style().update()
+  rebuildVlanFigures()
+})
 watch(isDark, () => {
   if (!cy) return
   cy.style().update()
@@ -2546,6 +2690,13 @@ defineExpose({
     <svg class="network-map-overlay" xmlns="http://www.w3.org/2000/svg">
       <MapIconMasks :icons="glyphIconMasks" :prefix="iconMaskPrefix" />
       <g ref="overlayGroupRef">
+        <NetworkMapVlanLinks
+          v-if="vlanFigures.length"
+          :figures="vlanFigures"
+          :focused-vlan="focusedVlan"
+          :is-dimmed="isVlanLineDimmed"
+          :dimmed-opacity="DEEMPHASIZED_OPACITY"
+        />
         <circle
           v-for="ripple in activeRipples"
           :key="ripple.id"
