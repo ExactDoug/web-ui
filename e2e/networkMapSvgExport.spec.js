@@ -8,9 +8,14 @@ test('SVG export includes all saved layers and links regardless of viewport', as
   await page.goto('/network-maps/604')
   const visibleCanvas = page.locator('.network-map-canvas-wrap')
   await expect(visibleCanvas.locator('text', { hasText: 'db-primary' })).toBeVisible()
-  await page.locator('.network-map-toolbar').getByRole('button', { name: /^Layers/ }).click()
-  await page.getByRole('region', { name: 'Layers' })
-    .getByRole('button', { name: 'Hide layer Servers' }).click()
+  await page
+    .locator('.network-map-toolbar')
+    .getByRole('button', { name: /^Layers/ })
+    .click()
+  await page
+    .getByRole('region', { name: 'Layers' })
+    .getByRole('button', { name: 'Hide layer Servers' })
+    .click()
   await expect(visibleCanvas.locator('text', { hasText: 'web-01' })).toHaveCount(0)
 
   const overlay = visibleCanvas.locator('.network-map-overlay > g')

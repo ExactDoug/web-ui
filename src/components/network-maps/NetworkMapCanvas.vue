@@ -2370,8 +2370,15 @@ function resetDemo() {
 /** Export a freshly mounted, unfiltered, read-only graph canvas. */
 async function exportSvg() {
   if (!cy) throw new Error('Map canvas is not ready')
-  if (props.editMode || props.hideLinks || props.hideLinkLabels || props.linkMergeThreshold ||
-      props.searchTerm || props.emphasizedIds || props.backdropAdjust) {
+  if (
+    props.editMode ||
+    props.hideLinks ||
+    props.hideLinkLabels ||
+    props.linkMergeThreshold ||
+    props.searchTerm ||
+    props.emphasizedIds ||
+    props.backdropAdjust
+  ) {
     throw new Error('SVG export requires an unfiltered read-only map')
   }
   if (mapBackdrop.value.type === 'geo') {

@@ -1,27 +1,105 @@
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const TAGS = new Set([
-  'g', 'defs', 'svg', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon',
-  'text', 'tspan', 'title', 'desc', 'image', 'use', 'mask', 'clipPath', 'pattern',
-  'linearGradient', 'radialGradient', 'stop',
+  'g',
+  'defs',
+  'svg',
+  'path',
+  'rect',
+  'circle',
+  'ellipse',
+  'line',
+  'polyline',
+  'polygon',
+  'text',
+  'tspan',
+  'title',
+  'desc',
+  'image',
+  'use',
+  'mask',
+  'clipPath',
+  'pattern',
+  'linearGradient',
+  'radialGradient',
+  'stop',
 ])
 const ATTRS = new Set([
-  'id', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'd', 'points',
-  'width', 'height', 'transform', 'viewBox', 'preserveAspectRatio', 'dx', 'dy', 'rotate',
-  'textLength', 'lengthAdjust', 'maskUnits', 'maskContentUnits', 'clipPathUnits',
-  'patternUnits', 'patternContentUnits', 'patternTransform', 'gradientUnits',
-  'gradientTransform', 'spreadMethod', 'offset', 'fx', 'fy', 'fr',
+  'id',
+  'x',
+  'y',
+  'x1',
+  'y1',
+  'x2',
+  'y2',
+  'cx',
+  'cy',
+  'r',
+  'rx',
+  'ry',
+  'd',
+  'points',
+  'width',
+  'height',
+  'transform',
+  'viewBox',
+  'preserveAspectRatio',
+  'dx',
+  'dy',
+  'rotate',
+  'textLength',
+  'lengthAdjust',
+  'maskUnits',
+  'maskContentUnits',
+  'clipPathUnits',
+  'patternUnits',
+  'patternContentUnits',
+  'patternTransform',
+  'gradientUnits',
+  'gradientTransform',
+  'spreadMethod',
+  'offset',
+  'fx',
+  'fy',
+  'fr',
 ])
 const PAINT = [
-  'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity',
-  'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin',
-  'stroke-miterlimit', 'opacity', 'color', 'clip-rule', 'clip-path', 'mask', 'mask-type',
-  'filter', 'vector-effect', 'paint-order', 'stop-color', 'stop-opacity', 'visibility',
+  'fill',
+  'fill-opacity',
+  'fill-rule',
+  'stroke',
+  'stroke-width',
+  'stroke-opacity',
+  'stroke-dasharray',
+  'stroke-dashoffset',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'stroke-miterlimit',
+  'opacity',
+  'color',
+  'clip-rule',
+  'clip-path',
+  'mask',
+  'mask-type',
+  'filter',
+  'vector-effect',
+  'paint-order',
+  'stop-color',
+  'stop-opacity',
+  'visibility',
 ]
 const TEXT_PAINT = [
-  'font-family', 'font-size', 'font-style', 'font-weight', 'text-anchor',
-  'dominant-baseline', 'alignment-baseline', 'letter-spacing', 'white-space',
+  'font-family',
+  'font-size',
+  'font-style',
+  'font-weight',
+  'text-anchor',
+  'dominant-baseline',
+  'alignment-baseline',
+  'letter-spacing',
+  'white-space',
 ]
-const IMAGE_DATA = /^data:image\/(?:png|jpeg|gif|webp|bmp|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\s]+$/i
+const IMAGE_DATA =
+  /^data:image\/(?:png|jpeg|gif|webp|bmp|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\s]+$/i
 
 function svgElement(doc, tag, attrs = {}) {
   const element = doc.createElementNS(SVG_NS, tag)
@@ -47,8 +125,12 @@ export function fullMapViewBox(boxes, padding = 24) {
   if (!boxes.length) return { x: 0, y: 0, width: 1, height: 1 }
   const x = Math.floor(x1 - padding)
   const y = Math.floor(y1 - padding)
-  return { x, y, width: Math.max(1, Math.ceil(x2 + padding) - x),
-    height: Math.max(1, Math.ceil(y2 + padding) - y) }
+  return {
+    x,
+    y,
+    width: Math.max(1, Math.ceil(x2 + padding) - x),
+    height: Math.max(1, Math.ceil(y2 + padding) - y),
+  }
 }
 
 function localPaint(value, doc) {
@@ -56,8 +138,12 @@ function localPaint(value, doc) {
   return value.replace(/url\(\s*['"]?([^'")]+)['"]?\s*\)/gi, (_, ref) => {
     const url = new URL(ref, doc.baseURI)
     const here = new URL(doc.URL)
-    if (!url.hash || url.origin !== here.origin || url.pathname !== here.pathname ||
-        url.search !== here.search) {
+    if (
+      !url.hash ||
+      url.origin !== here.origin ||
+      url.pathname !== here.pathname ||
+      url.search !== here.search
+    ) {
       throw new Error('External SVG paint reference is not supported')
     }
     return 'url(' + url.hash + ')'
@@ -94,8 +180,10 @@ function copySvg(source, doc, images, { modelGroup = false } = {}) {
     }
   }
   const style = source.ownerDocument.defaultView.getComputedStyle(source)
-  for (const name of [...PAINT, ...(source.localName === 'text' || source.localName === 'tspan'
-    ? TEXT_PAINT : [])]) {
+  for (const name of [
+    ...PAINT,
+    ...(source.localName === 'text' || source.localName === 'tspan' ? TEXT_PAINT : []),
+  ]) {
     const value = style.getPropertyValue(name) || source.getAttribute(name)
     if (value) copy.style.setProperty(name, localPaint(value, source.ownerDocument))
   }
@@ -127,8 +215,12 @@ function copyLayer(layer, root, images, boxes) {
 
 function drawEdge(root, edge, boxes, index) {
   const { points, color, width, dash, arrow } = edge
-  if (points.length < 2 || points.some((p) => !p || !Number.isFinite(p.x) || !Number.isFinite(p.y))
-      || !Number.isFinite(width) || width <= 0) {
+  if (
+    points.length < 2 ||
+    points.some((p) => !p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) ||
+    !Number.isFinite(width) ||
+    width <= 0
+  ) {
     throw new Error('A network link has invalid geometry')
   }
   const margin = Math.max(width / 2, arrow ? 12 * Math.max(1, width) : 0)
@@ -137,14 +229,20 @@ function drawEdge(root, edge, boxes, index) {
   }
   const path = svgElement(root.ownerDocument, 'path', {
     d: points.map(({ x, y }, i) => (i ? 'L ' : 'M ') + x + ' ' + y).join(' '),
-    fill: 'none', stroke: color, 'stroke-width': width, 'stroke-linejoin': 'round',
+    fill: 'none',
+    stroke: color,
+    'stroke-width': width,
+    'stroke-linejoin': 'round',
     'data-map-link': index,
   })
   if (dash && dash !== '0') path.setAttribute('stroke-dasharray', dash)
   root.appendChild(path)
   if (arrow) {
     const tip = points.at(-1)
-    const prev = points.slice(0, -1).reverse().find((p) => p.x !== tip.x || p.y !== tip.y)
+    const prev = points
+      .slice(0, -1)
+      .reverse()
+      .find((p) => p.x !== tip.x || p.y !== tip.y)
     if (!prev) return
     const length = Math.hypot(tip.x - prev.x, tip.y - prev.y)
     const dx = (tip.x - prev.x) / length
@@ -152,12 +250,15 @@ function drawEdge(root, edge, boxes, index) {
     const size = Math.max(8, width * 3)
     const arrowPoints = [
       tip,
-      { x: tip.x - dx * size - dy * size / 2, y: tip.y - dy * size + dx * size / 2 },
-      { x: tip.x - dx * size + dy * size / 2, y: tip.y - dy * size - dx * size / 2 },
+      { x: tip.x - dx * size - (dy * size) / 2, y: tip.y - dy * size + (dx * size) / 2 },
+      { x: tip.x - dx * size + (dy * size) / 2, y: tip.y - dy * size - (dx * size) / 2 },
     ]
-    root.appendChild(svgElement(root.ownerDocument, 'polygon', {
-      points: arrowPoints.map((p) => p.x + ',' + p.y).join(' '), fill: color,
-    }))
+    root.appendChild(
+      svgElement(root.ownerDocument, 'polygon', {
+        points: arrowPoints.map((p) => p.x + ',' + p.y).join(' '),
+        fill: color,
+      }),
+    )
   }
 }
 
