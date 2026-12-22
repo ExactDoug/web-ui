@@ -414,6 +414,17 @@ describe('linkVlanDetails', () => {
     ])
   })
 
+  it('names the ports where the link has no connector name', () => {
+    const ports = {
+      connectorLabel1: '',
+      connectorLabel2: 'eth0',
+      portNames1: 'Gi1',
+      portNames2: 'e0',
+    }
+    const links = [link('a', [1], [1], ports)]
+    expect(linkVlanDetails({ ...map, links }, 'a').map((end) => end.port)).toEqual(['Gi1', 'eth0'])
+  })
+
   it('has none for a link without data, a merged group or no link', () => {
     expect(linkVlanDetails(map, 'b')).toBeNull()
     expect(linkVlanDetails(map, 'grp-a')).toBeNull()
