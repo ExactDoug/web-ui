@@ -1,5 +1,5 @@
 <script setup>
-import { ref, shallowRef, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, shallowRef, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import cytoscape from 'cytoscape'
 import { useTheme } from '@/composables/useTheme'
 import {
@@ -52,6 +52,8 @@ import NetworkMapOverflowTable from './NetworkMapOverflowTable.vue'
 import { computeDisplayName } from '@/utils/topologyUtils'
 import { matchesMapSearch } from '@/utils/networkMapObjectList'
 import { LAYOUT_RUNNERS } from '@/utils/layoutEngine'
+import { createFullMapSvg, waitForSvgExport } from '@/utils/networkMapSvgExport'
+import { getCachedImageBlob } from '@/api/imageLibraryApi'
 
 // Bumped per instance so concurrently mounted canvases never share SVG ids.
 let gridPatternSeq = 0
@@ -2365,7 +2367,78 @@ function resetDemo() {
   emit('draw-mode-change', false)
 }
 
+/** Export a freshly mounted, unfiltered, read-only graph canvas. */
+async function exportSvg() {
+  if (!cy) throw new Error('Map canvas is not ready')
+  if (
+    props.editMode ||
+    props.hideLinks ||
+    props.hideLinkLabels ||
+    props.linkMergeThreshold ||
+    props.searchTerm ||
+    props.emphasizedIds ||
+    props.backdropAdjust
+  ) {
+    throw new Error('SVG export requires an unfiltered read-only map')
+  }
+  if (mapBackdrop.value.type === 'geo') {
+    throw new Error('Geographical tile backgrounds are not supported by SVG export')
+  }
+  if (props.mapData.elements.some((element) => element.type === 'unknown')) {
+    throw new Error('Map contains unsupported elements')
+  }
+  if (props.mapData.elements.some((element) => element.type === 'object' && !element.objectName)) {
+    throw new Error('Some map objects could not be resolved')
+  }
+  if (cy.edges().length !== props.mapData.links.length) {
+    throw new Error('Some map links could not be resolved')
+  }
+  if (objectIcons) {
+    const guids = customImageGuids(
+      props.mapData.elements.filter((e) => e.type === 'object'),
+      iconSurface.value,
+      objectIcons.categoriesById.value,
+    )
+    objectIcons.request(guids)
+    await waitForSvgExport(() => guids.every((guid) => !objectIcons.imageState(guid).loading))
+  }
+  if (mapBackdrop.value.type === 'image') {
+    await waitForSvgExport(() => backdropImage.value != null)
+  }
+  await document.fonts?.ready
+  if (!cy) throw new Error('Map canvas is no longer available')
+  rebuildOverlay()
+  await nextTick()
+  await new Promise((resolve) => requestAnimationFrame(resolve))
+  if (!cy) throw new Error('Map canvas is no longer available')
+  // Force model-coordinate edge geometry to be current even for elements outside the viewport.
+  cy.elements().boundingBox()
+  const edges = cy.edges().map((edge) => {
+    if (edge.isLoop()) throw new Error('Self-loop links are not supported by SVG export')
+    const points = [edge.sourceEndpoint(), ...(edge.segmentPoints() ?? []), edge.targetEndpoint()]
+    return {
+      points,
+      color: edge.style('line-color'),
+      width: Number.parseFloat(edge.style('width')),
+      dash: edgeDash(edge),
+      arrow: renderOptions.value.showLinkDirection,
+    }
+  })
+  const layer = (group) => ({ group, svg: group.ownerSVGElement })
+  return createFullMapSvg({
+    layers: {
+      backdrop: layer(backdropGroupRef.value),
+      leaders: layer(leaderGroupRef.value),
+      overlay: layer(overlayGroupRef.value),
+    },
+    edges,
+    background: getComputedStyle(canvasWrapRef.value).backgroundColor,
+    resolveBlob: getCachedImageBlob,
+  })
+}
+
 defineExpose({
+  exportSvg,
   fitContent,
   focusElement,
   zoomIn,

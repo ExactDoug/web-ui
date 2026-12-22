@@ -87,6 +87,7 @@ import { useWorkingState } from '@/composables/useWorkingState'
 import { useFilteredObjectTree } from '@/composables/useFilteredObjectTree'
 import { findNodeByPath } from '@/utils/objectTreeNavigation'
 import { pollTypesForClass } from '@/utils/pollTypes'
+import { waitForSvgExport } from '@/utils/networkMapSvgExport'
 
 const DEFAULT_ROOT_ID = 6
 
@@ -650,20 +651,32 @@ const showEditPalette = computed(
   () => layoutEditMode.value && !isGeoCanvas.value && !(isDemoMap.value && DEMO_CONTENT_ENABLED),
 )
 
+const exportCanvasRef = ref(null)
+const exportMapData = ref(null)
+
 /** Link labels (skipped while links or labels are hidden) plus DCI container elements. */
 const mapDciSources = computed(() => {
   const sources = []
-  if (!mapViewState.value.hideLinks && !mapViewState.value.hideLinkLabels) {
-    for (const link of activeMapData.value?.links ?? []) sources.push(...(link.dciList ?? []))
+  const sourceMap = exportMapData.value ?? activeMapData.value
+  if (
+    exportMapData.value ||
+    (!mapViewState.value.hideLinks && !mapViewState.value.hideLinkLabels)
+  ) {
+    for (const link of sourceMap?.links ?? []) sources.push(...(link.dciList ?? []))
   }
-  for (const el of activeMapData.value?.elements ?? []) {
+  for (const el of sourceMap?.elements ?? []) {
     if (el.type === 'dci-container') sources.push(...(el.dciList ?? []))
   }
   return sources
 })
 
 /** Legacy 30s cadence. */
-const { valuesByDci: mapDciValues } = useMapDciValues(mapDciSources, {
+const {
+  valuesByDci: mapDciValues,
+  isFetching: fetchingMapDcis,
+  isPlaceholderData: placeholderMapDcis,
+  isError: mapDciError,
+} = useMapDciValues(mapDciSources, {
   // Through the map, so users with delegated read on its nodes still see the labels.
   delegate: computed(() => (isDemoMap.value ? 0 : Number(mapQueryId.value) || 0)),
 })
@@ -1066,9 +1079,9 @@ function applyLinkProperties(patch) {
 const mapImageGuids = computed(() => {
   const guids = new Set()
   // Geo backdrops use tile URLs. The preview-merged data shows a freshly picked image live.
-  const backdrop = resolveMapBackdrop(canvasMapData.value)
+  const backdrop = resolveMapBackdrop(exportMapData.value ?? canvasMapData.value)
   if (backdrop.type === 'image' && backdrop.guid) guids.add(backdrop.guid)
-  for (const e of activeMapData.value?.elements ?? []) {
+  for (const e of (exportMapData.value ?? activeMapData.value)?.elements ?? []) {
     if (e.type === 'decoration' && e.decorationType === 'image' && e.imageGuid) {
       guids.add(e.imageGuid)
     } else if (e.type === 'dci-image' && e.defaultImage) {
@@ -1077,7 +1090,58 @@ const mapImageGuids = computed(() => {
   }
   return [...guids]
 })
-const { data: mapImageUrls } = useImagesByGuid(mapImageGuids)
+const { data: mapImageUrls, isFetching: fetchingMapImages } = useImagesByGuid(mapImageGuids)
+
+async function handleSvgExport() {
+  if (exportMapData.value || !mapData.value || isGeoCanvas.value || layoutEditMode.value) return
+  const snapshot = mapData.value
+  const mapId = selectedMapId.value
+  if (resolveMapBackdrop(snapshot).type === 'geo') {
+    toast.add({
+      severity: 'warn',
+      summary: 'SVG export is unavailable for tile backgrounds',
+      life: 5000,
+    })
+    return
+  }
+  exportMapData.value = snapshot
+  try {
+    await nextTick()
+    await waitForSvgExport(
+      () =>
+        (!mapDciSources.value.length || (!fetchingMapDcis.value && !placeholderMapDcis.value)) &&
+        !fetchingMapImages.value &&
+        mapImageGuids.value.every((guid) => Object.hasOwn(mapImageUrls.value ?? {}, guid)),
+    )
+    if (mapDciError.value && mapDciSources.value.length) {
+      throw new Error('Map data collection values could not be loaded')
+    }
+    if (mapImageGuids.value.some((guid) => !mapImageUrls.value?.[guid])) {
+      throw new Error('A map image could not be loaded')
+    }
+    await nextTick()
+    if (selectedMapId.value !== mapId || !exportCanvasRef.value) {
+      throw new Error('Map selection changed')
+    }
+    const svg = await exportCanvasRef.value.exportSvg()
+    if (selectedMapId.value !== mapId) throw new Error('Map selection changed')
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = (snapshot.name || 'network-map').replace(/[\\/:*?"<>|]/g, '_') + '.svg'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch (error) {
+    toast.add({
+      severity: 'error',
+      summary: 'SVG export failed',
+      detail: error.message,
+      life: 6000,
+    })
+  } finally {
+    exportMapData.value = null
+  }
+}
 
 const demo = reactive({
   draggable: false,
@@ -1828,6 +1892,8 @@ function handleEdgeContextMenu(event, edgeData) {
         :layers-available="layersAvailable"
         :layers-open="layersPanelOpen"
         :hidden-layer-count="hiddenLayerCount"
+        :exporting-svg="!!exportMapData"
+        @export-svg="handleSvgExport"
         @toggle-layers="toggleLayersPanel"
         @open-map-settings="openMapProperties"
         @update:search-term="searchTerm = $event"
@@ -2486,6 +2552,15 @@ function handleEdgeContextMenu(event, edgeData) {
         />
       </div>
 
+      <div v-if="exportMapData" class="map-svg-export-host" aria-hidden="true">
+        <NetworkMapCanvas
+          ref="exportCanvasRef"
+          :map-data="exportMapData"
+          :dci-values="mapDciValues"
+          :image-urls="mapImageUrls ?? {}"
+        />
+      </div>
+
       <DemoNoticeBanner
         v-if="isDemoMap && DEMO_CONTENT_ENABLED"
         message="Some map functions are for demonstration purposes only; edits are not saved to the server yet."
@@ -2609,6 +2684,15 @@ function handleEdgeContextMenu(event, edgeData) {
 </template>
 
 <style scoped>
+.map-svg-export-host {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 800px;
+  height: 600px;
+  pointer-events: none;
+}
+
 .network-maps-sidebar {
   display: flex;
   flex-direction: column;

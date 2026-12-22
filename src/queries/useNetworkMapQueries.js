@@ -94,7 +94,7 @@ const MAP_DCI_REFRESH_MS = 30 * 1000
  */
 export function useMapDciValues(dciSources, options = {}) {
   const items = computed(() => (toValue(dciSources) ?? []).map(dciValueItem))
-  const { data } = useDciValues(items, {
+  const { data, isFetching, isPlaceholderData, isError } = useDciValues(items, {
     delegate: options.delegate,
     refetchInterval: MAP_DCI_REFRESH_MS,
     priority: 'background',
@@ -111,7 +111,7 @@ export function useMapDciValues(dciSources, options = {}) {
     return byDci
   })
 
-  return { valuesByDci }
+  return { valuesByDci, isFetching, isPlaceholderData, isError }
 }
 
 /**
